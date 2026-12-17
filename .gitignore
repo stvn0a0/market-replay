@@ -1,0 +1,6 @@
+/build/
+/build-*/
+/quotes.csv
+/.DS_Store
+*.dSYM/
+__pycache__/

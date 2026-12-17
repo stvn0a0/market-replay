@@ -1,0 +1,107 @@
+{
+  "os": "Linux",
+  "arch": "x86_64",
+  "seed": 42,
+  "fast": {
+    "events_per_trial": 1000000,
+    "trials": 7,
+    "checksum": "3fd1fa072471f14b",
+    "events_per_second": [
+      130520903.71,
+      163857332.7,
+      163708374.49,
+      128227913.32,
+      166292674.44,
+      152323551.06,
+      131836583.81
+    ],
+    "median_events_per_second": 152323551.06,
+    "median_load_ns": 165094593,
+    "elapsed_ns": [
+      7661608,
+      6102870,
+      6108423,
+      7798614,
+      6013494,
+      6564973,
+      7585148
+    ],
+    "load_ns": [
+      208546782,
+      165094593,
+      190516495,
+      110574286,
+      123344479,
+      117970917,
+      244072791
+    ]
+  },
+  "instrumented": {
+    "mode": "fast",
+    "speed_milli": 0,
+    "sample_every": 1,
+    "events": 1000000,
+    "load_ns": 108500717,
+    "elapsed_ns": 58051665,
+    "events_per_second": 17226034.77,
+    "checksum": "3fd1fa072471f14b",
+    "symbols": 64,
+    "bid_changes": 800176,
+    "max_spread_ticks": 4,
+    "final_displayed_size": 62233,
+    "service_ns": {
+      "samples": 1000000,
+      "p50": 20,
+      "p95": 28,
+      "p99": 30,
+      "max": 286905
+    },
+    "dispatch_lag_ns": null
+  },
+  "paced": [
+    {
+      "mode": "paced",
+      "speed_milli": 1000,
+      "sample_every": 0,
+      "events": 2000,
+      "load_ns": 251928,
+      "elapsed_ns": 180006080,
+      "events_per_second": 11110.74,
+      "checksum": "c33df7ca5da06613",
+      "symbols": 64,
+      "bid_changes": 1543,
+      "max_spread_ticks": 4,
+      "final_displayed_size": 64952,
+      "service_ns": null,
+      "dispatch_lag_ns": {
+        "samples": 2000,
+        "p50": 57249,
+        "p95": 74321,
+        "p99": 126525,
+        "max": 344887
+      }
+    },
+    {
+      "mode": "paced",
+      "speed_milli": 10000,
+      "sample_every": 0,
+      "events": 2000,
+      "load_ns": 240707,
+      "elapsed_ns": 18004574,
+      "events_per_second": 111082.88,
+      "checksum": "c33df7ca5da06613",
+      "symbols": 64,
+      "bid_changes": 1543,
+      "max_spread_ticks": 4,
+      "final_displayed_size": 64952,
+      "service_ns": null,
+      "dispatch_lag_ns": {
+        "samples": 2000,
+        "p50": 31726,
+        "p95": 62139,
+        "p99": 98969,
+        "max": 130109
+      }
+    }
+  ]
+}

@@ -1,0 +1,132 @@
+#include "feed.hpp"
+#include "replay.hpp"
+
+#include <iostream>
+#include <limits>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+using namespace replay;
+
+// These assertions stay active in the same -DNDEBUG build used by the benchmark.
+unsigned checks = 0;
+void check(bool condition, const char* description) {
+    if (!condition) throw std::runtime_error(description);
+    ++checks;
+}
+
+template<class F>
+void rejects(F f, const char* expected) {
+    try {
+        f();
+    } catch (const std::exception& error) {
+        check(std::string_view(error.what()).find(expected) != std::string_view::npos, expected);
+        return;
+    }
+    throw std::runtime_error(std::string("expected error: ") + expected);
+}
+
+struct FakeTimer {
+    ns ticks = 10;
+    std::vector<ns> deadlines;
+    ns now() { return ticks++; }
+    ns wait_until(ns target) {
+        deadlines.push_back(target);
+        if (ticks < target) ticks = target + 7; // simulate sleeping past the target
+        return ticks;
+    }
+};
+
+void test_feed() {
+    std::ostringstream generated;
+    generate(generated, 5, 42);
+    std::istringstream stream(generated.str());
+    const auto rows = load(stream);
+    check(rows.size() == 5, "generated size");
+    check(rows.front() == Quote{0, 1, 22, 12202, 12205, 663, 382}, "first seed-42 row");
+    check(rows.back() == Quote{364382, 5, 22, 12200, 12204, 384, 3}, "fifth seed-42 row");
+
+    const auto read = [](const std::string& body) {
+        std::istringstream in(std::string(header) + "\r\n" + body);
+        return load(in);
+    };
+    const std::string row = "1,0,1,1,2,3,4";
+    check(read(row).size() == 1, "unterminated final row");
+    check(read(row + "\r\n").size() == 1, "CRLF");
+    rejects([&] { read(""); }, "no events");
+    rejects([&] { read(row + '\0' + "junk\n"); }, "ask_size");
+    rejects([&] { read(row + ",\n"); }, "ask_size");
+    rejects([&] { read(row + "\n\n"); }, "line 3");
+    rejects([&] { read(std::string(200, '1')); }, "160 bytes");
+    rejects([&] { read("1,18446744073709551616,0,1,2,3,4"); }, "ts_ns");
+    rejects([&] { generate(generated, 0, 0); }, "count");
+    rejects([&] { generate(generated, max_events + 1, 0); }, "count");
+}
+
+void test_ranks() {
+    std::vector<ns> v;
+    check(summarize(v).samples == 0, "no samples");
+    v = {7};
+    check(summarize(v).p99 == 7, "single sample");
+    v = {4, 8, 2, 3};
+    check(summarize(v).p50 == 3, "lower median");
+    v.clear();
+    for (ns i = 101; i > 0; --i) v.push_back(i);
+    auto summary = summarize(v);
+    check(summary.samples == 101, "sample count");
+    check(summary.p50 == 51 && summary.p95 == 96 && summary.p99 == 100 && summary.max == 101,
+          "nearest ranks for 101 observations");
+}
+
+void test_replay() {
+    constexpr auto base = std::numeric_limits<ns>::max() - 300;
+    const std::vector<Quote> data = {
+        {base,       1, 1, 100, 101, 10, 20},
+        {base + 100, 2, 2, 200, 202, 30, 40},
+        {base + 100, 3, 1, 101, 104, 50, 60},
+        {base + 300, 4, 2, 200, 201, 70, 80},
+    };
+    FakeTimer t;
+    auto fast = play(data, {}, t);
+    check(t.ticks == 12 && t.deadlines.empty(), "only two timer calls for fast mode");
+    check(fast.stats.symbols == 2 && fast.stats.bid_changes == 1, "per-symbol bid changes");
+    check(fast.stats.max_spread_ticks == 3, "maximum spread");
+    check(fast.stats.final_displayed_size == 260, "sizes overwritten, not accumulated");
+    check(!fast.service_ns.samples && !fast.dispatch_lag_ns.samples, "timing disabled");
+
+    t = {};
+    auto paced = play(data, {.paced = true, .speed_milli = 2000}, t);
+    check(t.deadlines == std::vector<ns>{10, 60, 60, 160}, "absolute 2x deadlines; no drift on ties");
+    check(paced.dispatch_lag_ns.samples == 4 && paced.dispatch_lag_ns.max == 7, "late dispatch");
+    check(fast.stats.checksum == paced.stats.checksum, "same checksum after pacing");
+    t = {};
+    auto sampled = play(data, {.paced = true, .speed_milli = 500, .sample_every = 3}, t);
+    check(t.deadlines == std::vector<ns>{10, 210, 210, 610}, "half-speed deadlines");
+    check(sampled.service_ns.samples == 2 && sampled.service_ns.p50 == 1, "sample rows 1 and 4");
+    check(sampled.stats.checksum == fast.stats.checksum, "same checksum after sampling");
+
+    auto changed = data;
+    ++changed.front().bid_size;
+    check(play(changed, {}, t).stats.checksum != fast.stats.checksum, "detect overwritten update");
+    rejects([&] { play({}, {}, t); }, "no events");
+    rejects([] { validate_schedule(0, 0); }, "speed");
+    rejects([] { validate_schedule(std::numeric_limits<ns>::max(), 1'000'000); }, "hour");
+    validate_schedule(3'600'000'000, 1);
+    rejects([] { validate_schedule(3'600'000'001, 1); }, "hour");
+}
+} // namespace
+
+int main() {
+    try {
+        test_feed();
+        test_ranks();
+        test_replay();
+        std::cout << checks << " unit checks passed\n";
+    } catch (const std::exception& e) {
+        std::cerr << "FAIL: " << e.what() << '\n';
+        return 1;
+    }
+}

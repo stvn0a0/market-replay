@@ -62,6 +62,15 @@ void test_what_fills_an_order() {
     check(fills(book, trading(7, 2, 'H') + add(7, 2, 50, 'S', 1, 4990) + trading(7, 3, 'Q') + add(7, 3, 51, 'S', 1, 4990)
                           + trading(7, 4, 'T') + add(7, 4, 52, 'S', 1, 4990)) == ".....1", "nothing trades during a halt");
     check(fills(book, trading(8, 2, 'H') + add(7, 2, 50, 'S', 1, 4990)) == ".1", "another stock's halt");
+
+    // Bids at two prices: an ask at the higher one reaches only that bid.
+    FillWatch watch;
+    watch.join(1, 7, Side::buy, 4900, 20);
+    watch.join(2, 7, Side::buy, 5000, 20);
+    std::string seen;
+    const auto asks = read(add(7, 2, 50, 'S', 1, 5000) + add(7, 2, 51, 'S', 1, 4900));
+    for (const auto m : asks) watch.see(m, OrderBook(1), [&](std::size_t id) { seen += std::to_string(id) + ' '; });
+    check(seen == "2 1 ", "the better price first");
 }
 
 // Real orders stand in for imagined ones. Trades go to the front of the line, so by the
@@ -96,12 +105,13 @@ void test_trials() {
     using namespace messages;
     const std::uint64_t t = 100 * second;
     const auto feed = read(directory(7, t - 5, "ABC") + directory(8, t - 5, "DEF") + add(7, t - 4, 1, 'B', 300, 5000)
-                           + add(7, t - 4, 2, 'B', 100, 5000) + add(7, t - 3, 3, 'S', 40, 5100)
+                           + add(7, t - 4, 2, 'B', 100, 5000) + add(7, t - 4, 3, 'S', 40, 5100)
+                           + replace(7, t - 3, 2, 5, 100, 5000)
                            + add(8, t - 2, 9, 'B', 10, 100)               // no ask, so nobody joins
                            + directory(9, t - 2, "GHI") + trading(9, t - 2, 'H') // halted, so nobody joins either
                            + add(9, t - 2, 21, 'B', 10, 100) + add(9, t - 2, 22, 'S', 10, 200)
                            + execute(7, t + second / 2, 1, 100)           // only the front is ahead of order 1
-                           + execute(7, t + second * 5 / 4, 2, 10)        // the middle is behind 1, ahead of 2
+                           + execute(7, t + second * 5 / 4, 5, 10)        // the middle is behind 1, ahead of 5
                            + add(7, t + second * 3 / 2, 10, 'B', 5, 5000) // behind everyone who joined so far
                            + execute(7, t + second * 5 / 2, 10, 5) + remove(8, t + 4 * second, 9));
     const auto text = [&](std::uint64_t from, std::optional<std::uint16_t> stock) {

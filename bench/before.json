@@ -1,0 +1,131 @@
+{
+  "os": "Linux",
+  "arch": "x86_64",
+  "seed": 42,
+  "fast": {
+    "events_per_trial": 1000000,
+    "trials": 15,
+    "checksum": "3fd1fa072471f14b",
+    "events_per_second": [
+      202438493.11,
+      113714788.07,
+      152907747.24,
+      215751685.34,
+      233729395.59,
+      212368061.03,
+      251155251.37,
+      206644488.2,
+      160814648.41,
+      154843584.75,
+      251026195.09,
+      218077347.24,
+      161219957.87,
+      229255579.62,
+      223355777.61
+    ],
+    "median_events_per_second": 212368061.03,
+    "median_load_ns": 111835209,
+    "elapsed_ns": [
+      4939772,
+      8793931,
+      6539891,
+      4634958,
+      4278452,
+      4708806,
+      3981601,
+      4839229,
+      6218339,
+      6458130,
+      3983648,
+      4585529,
+      6202706,
+      4361944,
+      4477162
+    ],
+    "load_ns": [
+      103752627,
+      158164972,
+      105261680,
+      124142827,
+      111835209,
+      153779350,
+      101393530,
+      143293680,
+      99896665,
+      127030646,
+      100597943,
+      113678102,
+      102742840,
+      115319608,
+      103179630
+    ]
+  },
+  "instrumented": {
+    "mode": "fast",
+    "speed_milli": 0,
+    "sample_every": 1,
+    "events": 1000000,
+    "load_ns": 140184421,
+    "elapsed_ns": 72724392,
+    "events_per_second": 13750544.66,
+    "checksum": "3fd1fa072471f14b",
+    "symbols": 64,
+    "bid_changes": 800176,
+    "max_spread_ticks": 4,
+    "final_displayed_size": 62233,
+    "service_ns": {
+      "samples": 1000000,
+      "p50": 22,
+      "p95": 33,
+      "p99": 33,
+      "max": 1538422
+    },
+    "dispatch_lag_ns": null
+  },
+  "paced": [
+    {
+      "mode": "paced",
+      "speed_milli": 1000,
+      "sample_every": 0,
+      "events": 2000,
+      "load_ns": 272822,
+      "elapsed_ns": 179977170,
+      "events_per_second": 11112.52,
+      "checksum": "c33df7ca5da06613",
+      "symbols": 64,
+      "bid_changes": 1543,
+      "max_spread_ticks": 4,
+      "final_displayed_size": 64952,
+      "service_ns": null,
+      "dispatch_lag_ns": {
+        "samples": 2000,
+        "p50": 84591,
+        "p95": 191949,
+        "p99": 366509,
+        "max": 933298
+      }
+    },
+    {
+      "mode": "paced",
+      "speed_milli": 10000,
+      "sample_every": 0,
+      "events": 2000,
+      "load_ns": 233605,
+      "elapsed_ns": 18043316,
+      "events_per_second": 110844.37,
+      "checksum": "c33df7ca5da06613",
+      "symbols": 64,
+      "bid_changes": 1543,
+      "max_spread_ticks": 4,
+      "final_displayed_size": 64952,
+      "service_ns": null,
+      "dispatch_lag_ns": {
+        "samples": 2000,
+        "p50": 43189,
+        "p95": 82101,
+        "p99": 97604,
+        "max": 167262
+      }
+    }
+  ]
+}

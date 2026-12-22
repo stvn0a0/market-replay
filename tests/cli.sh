@@ -26,7 +26,10 @@ run_report() {
     expect '"events":'"$count"'[,}]'
     expect '"checksum":"[^"]+"'
     expect '"elapsed_ns":[0-9]+[,}]'
-    expect '"events_per_second":[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?[,}]'
+    # A few rows can finish within one tick of a coarse clock: no rate to report.
+    if ! grep -Fq '"elapsed_ns":0,"events_per_second":null,' "$tmp/json"; then
+        expect '"events_per_second":[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?[,}]'
+    fi
 }
 checksum() { sed 's/.*"checksum":"\([^"]*\)".*/\1/' "$tmp/json"; }
 histogram() {

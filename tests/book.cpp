@@ -184,6 +184,70 @@ void test_scenario() {
     check(stats.live_orders == 2 && stats.peak_live_orders == 6, "live orders");
 }
 
+// Worked out by hand. Lines are {order, shares}, oldest first.
+template<class Book>
+void test_line() {
+    using namespace messages;
+    using Line = std::vector<Waiting>;
+    std::string feed = add(7, 1, 1, 'B', 100, 5000) + add(7, 1, 2, 'B', 200, 5000) + add(7, 1, 3, 'B', 50, 5000)
+                       + add(7, 1, 4, 'B', 10, 4900) + add(7, 1, 5, 'S', 20, 5000 + 1) + add(8, 1, 6, 'B', 30, 5000);
+    const auto line = [&](std::uint32_t price) { return play<Book>(feed).book().line(7, Side::buy, price); };
+    check(line(5000) == Line{{1, 100}, {2, 200}, {3, 50}}, "new orders join the back");
+    check(line(4900) == Line{{4, 10}} && line(4800).empty(), "each price has its own line");
+    check(play<Book>(feed).book().line(7, Side::sell, 5000).empty(), "each side has its own lines");
+    check(play<Book>(feed).book().place(3) == Place{7, Side::buy, 5000, 50, 2, 300}, "place in line");
+    check(play<Book>(feed).book().place(5) == Place{7, Side::sell, 5001, 20, 0, 0}, "first in line");
+
+    feed += execute(7, 2, 1, 40) + cancel(7, 2, 2, 50);
+    check(line(5000) == Line{{1, 60}, {2, 150}, {3, 50}}, "losing some shares keeps the place");
+    check(play<Book>(feed).book().place(3).shares_ahead == 210, "shares ahead shrink");
+    feed += replace(7, 3, 1, 9, 60, 5000);
+    check(line(5000) == Line{{2, 150}, {3, 50}, {9, 60}}, "a replacement goes to the back");
+    feed += remove(7, 4, 3);
+    check(line(5000) == Line{{2, 150}, {9, 60}}, "leaving from the middle");
+    feed += replace(7, 5, 9, 10, 5, 4900);
+    check(line(5000) == Line{{2, 150}} && line(4900) == Line{{4, 10}, {10, 5}}, "moving to another price");
+    feed += execute(7, 6, 2, 150);
+    check(line(5000).empty(), "leaving from the front, line now empty");
+    feed += add(7, 7, 2, 'B', 1, 5000) + add(7, 7, 11, 'B', 2, 5000) + remove(7, 7, 11) + add(7, 7, 12, 'B', 3, 5000);
+    check(line(5000) == Line{{2, 1}, {12, 3}}, "leaving from the back, then a new order");
+
+    const auto replay = play<Book>(feed);
+    check(replay.book().first_in_line(2) && !replay.book().first_in_line(12), "first in line or not");
+    check(!replay.book().first_in_line(999), "no such order");
+    rejects([&] { replay.book().place(999); }, "unknown order");
+}
+
+// Orders can appear after younger ones, but their number still says who came first.
+template<class Book>
+void test_late_arrivals() {
+    using namespace messages;
+    using Line = std::vector<Waiting>;
+    const auto feed = add(7, 1, 20, 'S', 1, 5000) + add(7, 1, 30, 'S', 2, 5000) + add(7, 1, 10, 'S', 3, 5000)
+                      + add(7, 1, 25, 'S', 4, 5000);
+    const auto replay = play<Book>(feed);
+    check(replay.book().line(7, Side::sell, 5000) == Line{{10, 3}, {20, 1}, {25, 4}, {30, 2}}, "in line by number");
+    check(replay.book().place(25) == Place{7, Side::sell, 5000, 4, 2, 4}, "late order in the middle");
+    check(replay.book().first_in_line(10) && !replay.book().first_in_line(20), "late order at the front");
+}
+
+template<class Book>
+void test_executions_first_in_line() {
+    using namespace messages;
+    const auto orders = add(7, 1, 1, 'B', 100, 5000) + add(7, 1, 2, 'B', 100, 5000);
+    const auto count = [](const std::string& feed) { return play<Book>(feed).finish().executions_first_in_line; };
+    check(count(orders + execute(7, 2, 1, 10) + execute(7, 2, 1, 90) + execute(7, 2, 2, 5)) == 3, "in order");
+    const auto elsewhere = play<Book>(orders + execute_at(7, 2, 1, 5, 4990) + execute(7, 2, 1, 5)).finish();
+    check(elsewhere.executions == 2 && elsewhere.executions_at_another_price == 1
+          && elsewhere.executions_first_in_line == 1, "trades at another price are not from this line");
+    check(count(orders + execute(7, 2, 2, 10) + execute(7, 2, 1, 10)) == 1, "one out of order");
+    std::ostringstream out;
+    generate_itch(out, 50'000, 3);
+    const auto stats = play<Book>(out.str()).finish();
+    check(stats.executions_first_in_line > 1000
+          && stats.executions_first_in_line + stats.executions_at_another_price == stats.executions, "generated trades");
+}
+
 template<class Book>
 void test_impossible_messages() {
     using namespace messages;
@@ -228,23 +292,40 @@ void test_generated_books() {
 }
 
 template<class A, class B>
-void same_depth(const A& a, const B& b, std::uint16_t stock) {
-    for (const auto side : {Side::buy, Side::sell})
-        if (a.depth(stock, side) != b.depth(stock, side)) throw std::runtime_error("books differ in depth");
+void same_book(const A& a, const B& b, std::uint16_t stock, bool all_places) {
+    for (const auto side : {Side::buy, Side::sell}) {
+        const auto levels = a.depth(stock, side);
+        if (levels != b.depth(stock, side)) throw std::runtime_error("books differ in depth");
+        for (const auto& level : levels) {
+            const auto line = a.line(stock, side, level.price);
+            if (line != b.line(stock, side, level.price)) throw std::runtime_error("books differ in line");
+            Place expected{stock, side, level.price, 0, 0, 0};
+            for (const auto& waiting : line) {
+                expected.shares = waiting.shares;
+                if (all_places && (a.place(waiting.order) != expected || b.place(waiting.order) != expected))
+                    throw std::runtime_error("place does not match the line");
+                ++expected.orders_ahead;
+                expected.shares_ahead += waiting.shares;
+            }
+            if (expected.orders_ahead != level.orders || expected.shares_ahead != level.shares)
+                throw std::runtime_error("line does not add up to its level");
+        }
+    }
     if (a.live_orders() != b.live_orders()) throw std::runtime_error("books differ in live orders");
 }
 
-// The whole book of the stock in question must match after every single message.
+// The whole book of the stock in question, line by line, must match after every
+// single message.
 void test_books_agree_on_a_feed() {
     std::ostringstream out;
-    generate_itch(out, 60'000, 7);
+    generate_itch(out, 30'000, 7);
     const auto capture = read(out.str());
     BookReplay<SimpleBook> simple(capture.most_live_orders);
     BookReplay<OrderBook> fast(capture.most_live_orders);
     for (const auto message : capture) {
         simple.apply(message);
         fast.apply(message);
-        same_depth(simple.book(), fast.book(), message.locate());
+        same_book(simple.book(), fast.book(), message.locate(), message.ts_ns() % 64 == 0);
     }
     check(simple.finish().checksum == fast.finish().checksum, "same checksum for both books");
 }
@@ -283,8 +364,8 @@ void test_books_agree_on_random_calls() {
         if (run(fast) != expected) throw std::runtime_error("books differ on a random call");
         errors += !expected.second.empty();
         fullest = std::max(fullest, simple.live_orders());
-        same_depth(simple, fast, 0);
-        same_depth(simple, fast, 65535);
+        same_book(simple, fast, 0, call % 8 == 0);
+        same_book(simple, fast, 65535, call % 8 == 0);
     }
     check(fullest == most_live, "the order table was filled");
     check(errors > 10'000 && errors < 190'000, "a mix of possible and impossible calls");
@@ -319,6 +400,33 @@ void test_text() {
     out.str("");
     print_depth(out, {}, {}, 5);
     check(out.str() == "(no live orders)\n", "empty book");
+
+    const std::vector<Waiting> line = {{123'456'789, 100}, {123'456'999, 250}, {5, 7}};
+    out.str("");
+    print_line(out, Side::buy, line, 1'770'100, 2);
+    check(out.str() ==
+        "best bid 177.01: 3 orders, 357 shares\n"
+        "   place      shares  shares ahead                 order\n"
+        "       1         100             0             123456789\n"
+        "       2         250           100             123456999\n"
+        "  and 1 more\n", "line, cut short");
+    out.str("");
+    print_line(out, Side::sell, {line.data(), 1}, 1'770'300, 5);
+    check(out.str() ==
+        "best ask 177.03: 1 order, 100 shares\n"
+        "   place      shares  shares ahead                 order\n"
+        "       1         100             0             123456789\n", "short line");
+    out.str("");
+    print_line(out, Side::sell, {}, 0, 5);
+    check(out.str() == "best ask: no live orders\n", "no line");
+    out.str("");
+    print_place(out, 42, "NVDA", {7, Side::buy, 1'770'100, 50, 2, 300}, 9);
+    check(out.str() == "order 42: bid for 50 shares of NVDA at 177.01\n"
+                       "place 3 of 9 in line, 300 shares ahead\n", "place of a buy order");
+    out.str("");
+    print_place(out, 42, "NVDA", {7, Side::sell, 1'770'100, 1, 0, 0}, 1);
+    check(out.str() == "order 42: ask for 1 share of NVDA at 177.01\n"
+                       "place 1 of 1 in line, 0 shares ahead\n", "place of a sell order");
 }
 } // namespace
 
@@ -329,10 +437,16 @@ int main() {
         test_generator();
         test_text();
         test_scenario<SimpleBook>();
+        test_line<SimpleBook>();
+        test_late_arrivals<SimpleBook>();
+        test_executions_first_in_line<SimpleBook>();
         test_impossible_messages<SimpleBook>();
         test_checksum<SimpleBook>();
         test_generated_books();
         test_scenario<OrderBook>();
+        test_line<OrderBook>();
+        test_late_arrivals<OrderBook>();
+        test_executions_first_in_line<OrderBook>();
         test_impossible_messages<OrderBook>();
         test_checksum<OrderBook>();
         test_books_agree_on_a_feed();

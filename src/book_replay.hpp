@@ -16,6 +16,7 @@ struct BookStats {
     std::uint64_t checksum = checksum_seed;
     std::size_t messages{}, adds{}, executions{}, cancels{}, deletes{}, replaces{};
     std::uint64_t executed_shares{};
+    std::size_t executions_first_in_line{}, executions_at_another_price{};
     std::size_t live_orders{}, peak_live_orders{};
 };
 
@@ -35,6 +36,8 @@ class BookReplay {
         case 'E':
         case 'C': // executed away from its displayed price, but it leaves the same level
             ++stats_.executions;
+            if (m.type() == 'E') stats_.executions_first_in_line += book_.first_in_line(m.order());
+            else ++stats_.executions_at_another_price;
             stats_.executed_shares += m.removed_shares();
             return book_.reduce(m.order(), m.removed_shares());
         case 'X':
@@ -77,12 +80,18 @@ public:
     const Book& book() const { return book_; }
 
     // The checksum so far covers the best level after every change. This adds every
-    // level that is left, so two books agree only if their full depth does.
+    // level that is left and the orders in line there, so two books agree only if they
+    // match completely.
     BookStats finish() {
-        for (std::uint32_t stock = 0; stock <= 0xffff; ++stock)
+        for (std::uint32_t number = 0; number <= 0xffff; ++number) {
+            const auto stock = static_cast<std::uint16_t>(number);
             for (const auto side : {Side::buy, Side::sell})
-                for (const auto& level : book_.depth(static_cast<std::uint16_t>(stock), side))
+                for (const auto& level : book_.depth(stock, side)) {
                     fingerprint(level);
+                    for (const auto& waiting : book_.line(stock, side, level.price))
+                        stats_.checksum = mix(stats_.checksum, waiting.order, waiting.shares);
+                }
+        }
         stats_.live_orders = book_.live_orders();
         return stats_;
     }

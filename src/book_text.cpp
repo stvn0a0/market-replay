@@ -13,6 +13,12 @@ std::string format(const char* pattern, Values... values) {
     std::snprintf(text, sizeof text, pattern, values...);
     return text;
 }
+
+const char* name(Side side) { return side == Side::buy ? "bid" : "ask"; }
+
+std::string count(std::uint64_t n, const char* unit) {
+    return std::to_string(n) + ' ' + unit + (n == 1 ? "" : "s");
+}
 } // namespace
 
 std::uint64_t parse_clock(std::string_view text) {
@@ -54,5 +60,27 @@ void print_depth(std::ostream& out, std::span<const Level> bids, std::span<const
                           static_cast<unsigned long long>(asks[i].shares), asks[i].orders);
         out << '\n';
     }
+}
+
+void print_line(std::ostream& out, Side side, std::span<const Waiting> line, std::uint32_t price, std::size_t rows) {
+    out << "best " << name(side) << (line.empty() ? ": no live orders\n" : ' ' + price_text(price) + ": ");
+    if (line.empty()) return;
+    std::uint64_t shares = 0;
+    for (const auto& waiting : line) shares += waiting.shares;
+    out << count(line.size(), "order") << ", " << count(shares, "share") << '\n'
+        << "   place      shares  shares ahead                 order\n";
+    std::uint64_t ahead = 0;
+    for (std::size_t i = 0; i < std::min(rows, line.size()); ++i) {
+        out << format("%8zu%12u%14llu%22llu\n", i + 1, line[i].shares, static_cast<unsigned long long>(ahead),
+                      static_cast<unsigned long long>(line[i].order));
+        ahead += line[i].shares;
+    }
+    if (rows < line.size()) out << "  and " << line.size() - rows << " more\n";
+}
+
+void print_place(std::ostream& out, std::uint64_t order, std::string_view stock, const Place& place, std::size_t orders) {
+    out << "order " << order << ": " << name(place.side) << " for " << count(place.shares, "share") << " of " << stock
+        << " at " << price_text(place.price) << "\nplace " << place.orders_ahead + 1 << " of " << orders
+        << " in line, " << count(place.shares_ahead, "share") << " ahead\n";
 }
 } // namespace replay

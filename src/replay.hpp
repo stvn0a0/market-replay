@@ -78,25 +78,42 @@ struct Result {
     Summary service_ns{}, dispatch_lag_ns{};
 };
 
+// Returns the first clock reading at or after the deadline, never an earlier one.
+// A sleeping thread wakes up late, by however long the scheduler takes. With a spin
+// margin, the sleep ends that much early and polling the clock covers the rest: more
+// accurate, at the price of keeping a CPU core busy. Zero means sleep only.
+template<class Clock>
+ns wait_for(Clock& clock, ns deadline, ns spin_ns) {
+    auto time = clock.now();
+    while (time < deadline) {
+        if (deadline - time > spin_ns) clock.sleep_until(deadline - spin_ns);
+        time = clock.now();
+    }
+    return time;
+}
+
+// Longer than most late wake-ups measured on the README's benchmark machine.
+inline constexpr ns hybrid_spin_ns = 200'000;
+
 class SteadyTimer {
     using clock = std::chrono::steady_clock;
     const clock::time_point origin_ = clock::now();
+    const ns spin_ns_;
 
 public:
+    explicit SteadyTimer(ns spin_ns = 0) : spin_ns_(spin_ns) {}
+
     ns now() const {
         const auto elapsed = clock::now() - origin_;
         return static_cast<ns>(std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
     }
 
-    ns wait_until(ns deadline) const {
-        auto time = now();
-        while (time < deadline) {
-            const auto delay = std::chrono::ceil<clock::duration>(std::chrono::nanoseconds(deadline));
-            std::this_thread::sleep_until(origin_ + delay);
-            time = now();
-        }
-        return time;
+    void sleep_until(ns target) const {
+        const auto delay = std::chrono::ceil<clock::duration>(std::chrono::nanoseconds(target));
+        std::this_thread::sleep_until(origin_ + delay);
     }
+
+    ns wait_until(ns deadline) const { return wait_for(*this, deadline, spin_ns_); }
 };
 
 inline void validate_schedule(ns span_ns, std::uint32_t speed_milli) {

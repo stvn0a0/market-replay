@@ -199,6 +199,35 @@ void test_binary() {
     rejects([&] { load_any(in); }, "input read failed");
 }
 
+// Each clock read takes one tick, and every sleep ends a little late.
+struct FakeClock {
+    ns ticks = 0;
+    ns wakes_early = 0; // first sleep only
+    std::vector<ns> sleeps{};
+    ns now() { return ticks++; }
+    void sleep_until(ns target) {
+        sleeps.push_back(target);
+        ticks = sleeps.size() == 1 && wakes_early ? target - wakes_early : target + 7;
+    }
+};
+
+void test_wait() {
+    FakeClock plain;
+    check(wait_for(plain, 100, 0) == 107, "plain sleep inherits the late wake-up");
+    check(plain.sleeps == std::vector<ns>{100}, "plain sleep aims at the deadline");
+
+    FakeClock hybrid;
+    check(wait_for(hybrid, 100, 20) == 100, "polling removes the late wake-up");
+    check(hybrid.sleeps == std::vector<ns>{80}, "hybrid sleep ends before the deadline");
+
+    FakeClock close;
+    check(wait_for(close, 15, 20) == 15 && close.sleeps.empty(), "no sleep inside the margin");
+    FakeClock late{.ticks = 50};
+    check(wait_for(late, 30, 20) == 50 && late.sleeps.empty(), "overdue events run at once");
+    FakeClock early{.wakes_early = 3};
+    check(wait_for(early, 100, 0) == 107 && early.sleeps.size() == 2, "sleep again if woken early");
+}
+
 void test_ranks() {
     std::vector<ns> v;
     check(summarize(v).samples == 0, "no samples");
@@ -259,6 +288,7 @@ int main() {
         test_row_limits();
         test_read_failure();
         test_binary();
+        test_wait();
         test_ranks();
         test_replay();
         std::cout << checks << " unit checks passed\n";

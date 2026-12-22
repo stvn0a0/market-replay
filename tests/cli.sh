@@ -59,6 +59,7 @@ if cmp -s "$tmp/a.csv" "$tmp/c.csv"; then fail "distinct seeds gave identical CS
 run_report 5 --input "$tmp/a.csv"
 expected=$(checksum)
 expect '"mode":"fast"'
+expect '"wait":null[,}]'
 expect '"service_ns":null[,}]'
 expect '"dispatch_lag_ns":null[,}]'
 run_report 5 --input - --mode fast --sample-every 2 <"$tmp/a.csv"
@@ -68,7 +69,13 @@ expect '"dispatch_lag_ns":null[,}]'
 run_report 5 --input "$tmp/a.csv" --mode paced --speed 10 --sample-every 1
 [ "$(checksum)" = "$expected" ] || fail "paced mode changed checksum"
 expect '"mode":"paced"'
+expect '"wait":"sleep"'
 histogram service_ns 5
+histogram dispatch_lag_ns 5
+
+run_report 5 --input "$tmp/a.csv" --mode paced --wait hybrid
+[ "$(checksum)" = "$expected" ] || fail "hybrid wait changed checksum"
+expect '"wait":"hybrid"'
 histogram dispatch_lag_ns 5
 
 # A binary capture replays to the same result, from a file or a pipe.
@@ -124,6 +131,8 @@ reject "missing file" run --input "$tmp/missing.csv"
 reject "unknown flag" run --input "$tmp/a.csv" --bogus
 reject "invalid mode" run --input "$tmp/a.csv" --mode unknown
 reject "invalid speed" run --input "$tmp/a.csv" --mode paced --speed 0
+reject "invalid wait" run --input "$tmp/a.csv" --mode paced --wait spin
+reject "wait in fast mode" run --input "$tmp/a.csv" --wait hybrid
 reject "invalid sampling" run --input "$tmp/a.csv" --sample-every -1
 reject "invalid event count" generate --events -1 --seed 42
 printf '%s\n' "CLI integration checks passed"

@@ -1,4 +1,5 @@
 #include "capture.hpp"
+#include "check.hpp"
 #include "feed.hpp"
 #include "replay.hpp"
 
@@ -14,24 +15,6 @@
 
 namespace {
 using namespace replay;
-
-// These assertions stay active in the same -DNDEBUG build used by the benchmark.
-unsigned checks = 0;
-void check(bool condition, const char* description) {
-    if (!condition) throw std::runtime_error(description);
-    ++checks;
-}
-
-template<class F>
-void rejects(F f, const char* expected) {
-    try {
-        f();
-    } catch (const std::exception& error) {
-        check(std::string_view(error.what()).find(expected) != std::string_view::npos, expected);
-        return;
-    }
-    throw std::runtime_error(std::string("expected error: ") + expected);
-}
 
 struct FakeTimer {
     ns ticks = 10;

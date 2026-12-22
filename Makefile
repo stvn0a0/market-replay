@@ -2,10 +2,10 @@ CXX ?= c++
 BUILD ?= build
 CXXFLAGS ?= -O3 -DNDEBUG
 COMMON = -std=c++20 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Isrc -pthread
-HEADERS = src/capture.hpp src/feed.hpp src/replay.hpp
-SOURCES = src/capture.cpp src/feed.cpp
+HEADERS = $(wildcard src/*.hpp tests/*.hpp)
+SOURCES = src/capture.cpp src/feed.cpp src/itch.cpp src/itch_generate.cpp
 PROGRAM = $(BUILD)/replay
-TESTS = $(BUILD)/unit
+TESTS = $(BUILD)/unit $(BUILD)/book
 
 .PHONY: all test demo benchmark sanitize
 all: $(PROGRAM)
@@ -16,11 +16,12 @@ $(BUILD):
 $(PROGRAM): src/main.cpp $(SOURCES) $(HEADERS) Makefile | $(BUILD)
 	$(CXX) $(CPPFLAGS) $(COMMON) $(CXXFLAGS) src/main.cpp $(SOURCES) $(LDFLAGS) -o "$@"
 
-$(TESTS): tests/unit.cpp $(SOURCES) $(HEADERS) Makefile | $(BUILD)
-	$(CXX) $(CPPFLAGS) $(COMMON) $(CXXFLAGS) tests/unit.cpp $(SOURCES) $(LDFLAGS) -o "$@"
+$(TESTS): $(BUILD)/%: tests/%.cpp $(SOURCES) $(HEADERS) Makefile | $(BUILD)
+	$(CXX) $(CPPFLAGS) $(COMMON) $(CXXFLAGS) $< $(SOURCES) $(LDFLAGS) -o "$@"
 
 test: $(PROGRAM) $(TESTS)
-	$(TESTS)
+	$(BUILD)/unit
+	$(BUILD)/book
 	sh tests/cli.sh $(PROGRAM)
 
 demo: $(PROGRAM)

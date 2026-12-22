@@ -1,9 +1,9 @@
 #include "itch.hpp"
 
+#include "book_text.hpp"
 #include "feed.hpp"
 
 #include <algorithm>
-#include <cstdio>
 #include <istream>
 #include <stdexcept>
 
@@ -23,13 +23,6 @@ std::size_t expected_length(char type) {
     case 'U': return 35;
     default: return 0;
     }
-}
-
-std::string clock_text(std::uint64_t ts_ns) {
-    const auto seconds = static_cast<unsigned long long>(ts_ns / 1'000'000'000);
-    char text[32];
-    std::snprintf(text, sizeof text, "%02llu:%02llu:%02llu", seconds / 3600, seconds / 60 % 60, seconds % 60);
-    return text;
 }
 } // namespace
 
@@ -91,10 +84,14 @@ ItchCapture load_itch(std::istream& in, std::uint64_t until, std::size_t max_byt
         in.read(reinterpret_cast<char*>(&bytes[size]), block_bytes);
         bytes.resize(size + static_cast<std::size_t>(in.gcount()));
         if (in.bad()) throw std::runtime_error("input read failed");
+        if (!size && bytes.size() > 2 && bytes[0] == 0x1f && bytes[1] == 0x8b)
+            throw std::runtime_error("feed is compressed; unpack it first: gzip -dc FILE | replay book --input -");
     }
 
     if (ended && (bytes.size() > next + 2 || (in && in.peek() != std::istream::traits_type::eof())))
         throw std::runtime_error("unexpected data after the end-of-session marker");
+    if (!done && next != bytes.size() && !capture.messages)
+        throw std::runtime_error("not an ITCH 5.0 feed, or cut off in its first message");
     if (!done && next != bytes.size())
         reject("message", capture.messages + 1,
                "cut off after " + clock_text(capture.last_ts) + "; use --until to stop earlier");

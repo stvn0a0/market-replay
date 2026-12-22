@@ -3,12 +3,15 @@
 #include "book.hpp"
 #include "feed.hpp"
 #include "itch.hpp"
+#include "replay.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 
 namespace replay {
+inline ns timestamp(const Message& m) { return m.ts_ns(); }
+
 struct BookStats {
     std::uint64_t checksum = checksum_seed;
     std::size_t messages{}, adds{}, executions{}, cancels{}, deletes{}, replaces{};
@@ -84,4 +87,16 @@ public:
         return stats_;
     }
 };
+
+struct BookResult : Timing {
+    BookStats stats{};
+};
+
+template<class Book, class Timer>
+BookResult play_book(const ItchCapture& capture, Options options, Timer& timer) {
+    BookReplay<Book> replay(capture.most_live_orders);
+    const auto timing = replay_events(capture, capture.messages, capture.first_ts, capture.last_ts,
+                                      replay, options, timer);
+    return {timing, replay.finish()};
+}
 } // namespace replay

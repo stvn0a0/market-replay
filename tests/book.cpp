@@ -1,4 +1,5 @@
 #include "book_replay.hpp"
+#include "book_text.hpp"
 #include "check.hpp"
 #include "itch.hpp"
 #include "messages.hpp"
@@ -88,6 +89,9 @@ void test_loading() {
 
     rejects([&] { read(""); }, "no messages");
     rejects([&] { read(b, 100); }, "no messages");
+    // Likely mistakes: Nasdaq's files come compressed, and `run` takes CSV.
+    rejects([&] { read("\x1f\x8b\x08" + std::string(9000, 'x')); }, "compressed; unpack it first");
+    rejects([&] { read("seq,ts_ns,symbol\n1,0,1\n"); }, "not an ITCH 5.0 feed");
     rejects([&] { read(b + a); }, "message 2: timestamp moved backwards");
     rejects([&] { read(add(1, 1, 1, 'X', 10, 500)); }, "message 1: side must be B or S");
     rejects([&] { read(add(1, 1, 1, 'B', 0, 500)); }, "message 1: order has no shares");
@@ -285,6 +289,37 @@ void test_books_agree_on_random_calls() {
     check(fullest == most_live, "the order table was filled");
     check(errors > 10'000 && errors < 190'000, "a mix of possible and impossible calls");
 }
+
+void test_text() {
+    constexpr std::uint64_t second = 1'000'000'000;
+    check(parse_clock("00:00:00") == 0 && parse_clock("09:30:05") == 34'205 * second
+              && parse_clock("23:59:59") == 86'399 * second, "clock to nanoseconds");
+    check(clock_text(34'205 * second + 999) == "09:30:05", "nanoseconds to clock");
+    for (const char* bad : {"", "9:30:00", "09:30", "24:00:00", "09:60:00", "09:30:60", "09-30-00", "09:30:0x",
+                            "09:30:000", "+9:30:00"})
+        rejects([&] { parse_clock(bad); }, "time must be HH:MM:SS");
+
+    check(price_text(1'770'100) == "177.01" && price_text(1'770'000) == "177.00", "cents");
+    check(price_text(1'234) == "0.1234" && price_text(1'230) == "0.1230", "fractions of a cent");
+    check(price_text(0) == "0.00" && price_text(0xffffffff) == "429496.7295", "extremes");
+
+    const Levels bids = {{1'770'100, 4, 900}, {1'770'000, 9, 2150}, {1'769'900, 1, 1}};
+    const Levels asks = {{1'770'300, 2, 300}};
+    std::ostringstream out;
+    print_depth(out, bids, asks, 2);
+    check(out.str() ==
+        "  orders      shares          bid | ask                shares  orders\n"
+        "       4         900       177.01 | 177.03                300       2\n"
+        "       9        2150       177.00 |\n", "two rows, one side shorter");
+    out.str("");
+    print_depth(out, {}, asks, 5);
+    check(out.str() ==
+        "  orders      shares          bid | ask                shares  orders\n"
+        "                                  | 177.03                300       2\n", "no bids");
+    out.str("");
+    print_depth(out, {}, {}, 5);
+    check(out.str() == "(no live orders)\n", "empty book");
+}
 } // namespace
 
 int main() {
@@ -292,6 +327,7 @@ int main() {
         test_decoding();
         test_loading();
         test_generator();
+        test_text();
         test_scenario<SimpleBook>();
         test_impossible_messages<SimpleBook>();
         test_checksum<SimpleBook>();

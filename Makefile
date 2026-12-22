@@ -3,7 +3,7 @@ BUILD ?= build
 CXXFLAGS ?= -O3 -DNDEBUG
 COMMON = -std=c++20 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Isrc -pthread
 HEADERS = $(wildcard src/*.hpp tests/*.hpp)
-SOURCES = src/capture.cpp src/feed.cpp src/itch.cpp src/itch_generate.cpp
+SOURCES = src/book_text.cpp src/capture.cpp src/feed.cpp src/itch.cpp src/itch_generate.cpp
 PROGRAM = $(BUILD)/replay
 TESTS = $(BUILD)/unit $(BUILD)/book
 

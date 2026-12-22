@@ -8,8 +8,9 @@ import json
 import platform
 import subprocess
 
-RESULTS = ("messages", "checksum", "stocks", "adds", "executions", "cancels", "deletes",
-           "replaces", "executed_shares", "live_orders", "peak_live_orders")
+RESULTS = ("messages", "checksum", "stocks", "adds", "executions", "executions_first_in_line",
+           "executions_at_another_price", "cancels", "deletes", "replaces", "executed_shares",
+           "live_orders", "peak_live_orders")
 
 
 def compare(binary, feed, until, trials):

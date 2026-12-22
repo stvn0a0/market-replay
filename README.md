@@ -62,6 +62,8 @@ errors return a nonzero exit code with a diagnostic on stderr. Use
 # A generated feed: 64 stocks, one million messages.
 ./build/replay generate --format itch --events 1000000 > feed.itch
 ./build/replay book --input feed.itch --symbol SYM07 --depth 3
+./build/replay book --input feed.itch --symbol SYM07 --queue 3
+./build/replay book --input feed.itch --order 509503
 ./build/replay book --input feed.itch
 ```
 
@@ -75,7 +77,30 @@ SYM07 at 09:31:29, after 1000065 messages
        1         300        55.65 | 55.71                1300       3
 ```
 
-The second writes a JSON report with message counts, speed and a checksum, and takes the
+The second shows who is first in line at its best bid and best ask. Orders at one price
+are filled one after another, so the shares ahead of an order matter as much as its price:
+
+```text
+SYM07 at 09:31:29, after 1000065 messages
+best bid 55.67: 3 orders, 1357 shares
+   place      shares  shares ahead                 order
+       1         573             0                507974
+       2         700           573                509377
+       3          84          1273                509503
+best ask 55.68: 1 order, 100 shares
+   place      shares  shares ahead                 order
+       1         100             0                519028
+```
+
+The third looks up a single order:
+
+```text
+SYM07 at 09:31:29, after 1000065 messages
+order 509503: bid for 84 shares of SYM07 at 55.67
+place 3 of 3 in line, 1273 shares ahead
+```
+
+The last writes a JSON report with message counts, speed and a checksum, and takes the
 same timing options as `run`.
 
 ### Real Nasdaq data
@@ -107,20 +132,35 @@ of a message, and a full day because at most 4 GiB of unpacked messages are load
   where 93% of scans ended within four steps. With the open included, 5% ran past 256
   steps; the binary search cut the time per message by about a quarter and p99 from
   1,386 to 487 ns.
+- **Places in line** go by order number, lowest first. The orders at a price form a linked
+  list in the order they were added, and their numbers are compared only when somebody
+  asks. That way adding or removing an order takes the same few steps however long the line
+  is. Keeping every line sorted was slower on real data. If no order in a line showed up
+  out of turn, the first one is known without a search.
 - **Impossible input stops the run** with the message number: an unknown or repeated order
   number, more shares removed than an order has, time running backwards, a wrong length.
 
 ### Is it right?
 
 - A deliberately simple [second book](src/simple_book.hpp), built on `std::map` and
-  `std::unordered_map`, has to match the fast one: full depth after every message of a
-  generated feed, and through 200,000 random calls, many of them impossible.
-- Both report the same `checksum`. It covers the best price level after every change and
-  every level left at the end.
+  `std::unordered_map`, has to match the fast one: full depth and every line after every
+  message of a generated feed, and through 200,000 random calls, many of them impossible.
+- Both report the same `checksum`. It covers the best price level after every change, and
+  every level and order left at the end.
 - On real data up to 09:31, 290,993 of 290,995 executions were at the best price in this
   book, as they should be. The other two came at 09:30:00, at the price of the opening
   auction. After each of 29.3 million changes, no bid was at or above an ask while the
   stock was trading, only while it was halted, paused or quote-only.
+- In the same data, all 288,368 executions at the displayed price hit the order that
+  this book has first in line. The other 2,627 (message type C) traded at another price
+  than the one displayed, so their place in that line does not apply.
+
+That last check caught a wrong assumption. At first, new orders went to the back of the
+line in the order they appeared. That matched every execution before 9:30 and missed about
+one in twenty after it. In each miss, the order that traded had a lower number than the one
+it passed. Nasdaq assigns that number when it *receives* an order, and in the first minute
+after 9:30 it adds 2.3 million orders with lower numbers than others already in the same
+stock. The two books agreed with each other all along, because both had the same mistake.
 
 ### How fast is it?
 
@@ -137,11 +177,14 @@ sampling. The percentiles come from a separate run that times every message, and
 about 20 ns for reading the clock. The real feed is Nasdaq's sample for November 28, 2025
 up to 09:31:00: 31.4 million messages, 12,076 stocks and up to 3,867,434 live orders.
 
+This table was measured before the books tracked places in line. In alternating runs on the
+real feed, that made the fast book about 5–10% slower.
+
 The fast book is 2.5 times as fast as the simple one on real data and 2.8 times on the
 generated feed. Real data has far more stocks and live orders, so less of the book fits in
 the CPU's fastest caches. The times cover decoding and updating the book, not the network or the disk.
 
-Not included: matching orders, an order's place in the queue at its price, and live feeds.
+Not included: matching orders, predicting when an order will be filled, and live feeds.
 
 ## What the numbers mean
 

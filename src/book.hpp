@@ -10,7 +10,15 @@
 //   Level remove(order)
 //   Level replace(order, new_order, shares, price)  keeps the stock and side
 //   std::vector<Level> depth(stock, side) const     best price first
+//   std::vector<Waiting> line(stock, side, price) const   oldest order first
+//   Place place(order) const                        where it waits; may walk the line
+//   bool first_in_line(order) const                 false if there is no such order
 //   std::size_t live_orders() const
+//
+// Orders at one price wait in line, oldest first, and are filled in that order. Age goes
+// by order number, which Nasdaq assigns when it receives an order, and not by when the
+// order shows up: from 9:30 on, orders appear that were received earlier. A partial
+// cancel keeps the place. A replacement gets a new number, and so a new place.
 //
 // Changes return the best level now on the side they touched, all zero if that side
 // is empty. A change that does not fit the book throws BookError and does nothing.
@@ -23,6 +31,21 @@ struct Level {
     std::uint32_t orders{};
     std::uint64_t shares{};
     bool operator==(const Level&) const = default;
+};
+
+struct Waiting {
+    std::uint64_t order{};
+    std::uint32_t shares{};
+    bool operator==(const Waiting&) const = default;
+};
+
+struct Place {
+    std::uint16_t stock{};
+    Side side{};
+    std::uint32_t price{}, shares{};
+    std::uint32_t orders_ahead{};
+    std::uint64_t shares_ahead{};
+    bool operator==(const Place&) const = default;
 };
 
 struct BookError : std::runtime_error {

@@ -24,7 +24,8 @@ constexpr auto usage = R"(Usage:
   replay convert --input FILE --output FILE
   replay run --input FILE [TIMING]
   replay book --input FILE [--until HH:MM:SS] [--engine fast|simple] [TIMING]
-  replay book --input FILE [--until HH:MM:SS] --symbol NAME [--depth N]
+  replay book --input FILE [--until HH:MM:SS] --symbol NAME [--depth N | --queue N]
+  replay book --input FILE [--until HH:MM:SS] --order ID
 TIMING: [--mode fast|paced] [--speed X] [--wait sleep|hybrid] [--sample-every N]
 
 generate writes synthetic quotes (csv, the default) or order messages (itch) to
@@ -32,8 +33,11 @@ stdout. N: 1..5000000. Seed defaults to 42.
 convert validates quotes and saves them in a binary format that loads faster.
 run replays quotes, from CSV or binary, and writes one JSON report.
 book rebuilds the full order book of every stock from an unpacked Nasdaq
-TotalView-ITCH 5.0 file. It writes one JSON report or, with --symbol, that stock's
-best N price levels (default 10). --until stops after that time of day.
+TotalView-ITCH 5.0 file, and writes one JSON report. --until stops after that time
+of day. Instead of the report, it can show:
+  --symbol NAME             that stock's best N price levels (--depth, default 10)
+  --symbol NAME --queue N   the first N orders in line at its best bid and best ask
+  --order ID                one order's place in line
 Every --input accepts - for stdin.
 
 Fast is the default mode. Paced speed: 0.001..1000, up to 3 decimals, default 1.
@@ -212,14 +216,51 @@ replay::ItchCapture load_feed(const std::string& path, std::uint64_t until) {
     return replay::load_itch(open_input(file, path), until);
 }
 
-void show_depth(const replay::ItchCapture& feed, const std::string& symbol, std::size_t rows) {
-    const auto stock = feed.locates.find(symbol);
-    if (stock == feed.locates.end()) throw std::runtime_error("no stock named " + symbol + " in this feed");
+replay::BookReplay<replay::OrderBook> replay_all(const replay::ItchCapture& feed) {
     replay::BookReplay<replay::OrderBook> replay(feed.most_live_orders);
     for (const auto message : feed) replay.apply(message);
+    return replay;
+}
+
+void print_title(const replay::ItchCapture& feed, std::string_view symbol) {
     std::cout << symbol << " at " << replay::clock_text(feed.last_ts) << ", after " << feed.messages << " messages\n";
-    replay::print_depth(std::cout, replay.book().depth(stock->second, replay::Side::buy),
-                        replay.book().depth(stock->second, replay::Side::sell), rows);
+}
+
+void show_stock(const replay::ItchCapture& feed, const std::string& symbol, std::size_t rows, bool queue) {
+    const auto stock = feed.locates.find(symbol);
+    if (stock == feed.locates.end()) throw std::runtime_error("no stock named " + symbol + " in this feed");
+    const auto replay = replay_all(feed);
+    const auto& book = replay.book();
+    const auto bids = book.depth(stock->second, replay::Side::buy), asks = book.depth(stock->second, replay::Side::sell);
+    print_title(feed, symbol);
+    if (queue) {
+        for (const auto side : {replay::Side::buy, replay::Side::sell}) {
+            const auto& levels = side == replay::Side::buy ? bids : asks;
+            const auto price = levels.empty() ? 0 : levels.front().price;
+            replay::print_line(std::cout, side, book.line(stock->second, side, price), price, rows);
+        }
+    } else {
+        replay::print_depth(std::cout, bids, asks, rows);
+    }
+    finish_output();
+}
+
+void show_order(const replay::ItchCapture& feed, std::uint64_t order) {
+    const auto replay = replay_all(feed);
+    const auto place = [&] {
+        try {
+            return replay.book().place(order);
+        } catch (const replay::BookError&) {
+            throw std::runtime_error("order " + std::to_string(order) + " is not in the book at "
+                                     + replay::clock_text(feed.last_ts));
+        }
+    }();
+    std::string symbol = "stock " + std::to_string(place.stock); // if the feed never named it
+    for (const auto& [name, locate] : feed.locates)
+        if (locate == place.stock) symbol = name;
+    print_title(feed, symbol);
+    replay::print_place(std::cout, order, symbol, place,
+                        replay.book().line(place.stock, place.side, place.price).size());
     finish_output();
 }
 
@@ -229,10 +270,18 @@ void book(Flags& flags) {
     if (flags.contains("--until")) until = replay::parse_clock(take(flags, "--until"));
     if (flags.contains("--symbol")) {
         const std::string symbol(take(flags, "--symbol"));
-        const auto rows = number<std::uint32_t>(take(flags, "--depth", "10"), "--depth");
-        if (!rows) throw std::invalid_argument("--depth must be at least 1");
+        const bool queue = flags.contains("--queue");
+        const auto size = queue ? "--queue"sv : "--depth"sv;
+        const auto rows = number<std::uint32_t>(take(flags, size, "10"), size);
+        if (!rows) throw std::invalid_argument(std::string(size) + " must be at least 1");
         require_empty(flags);
-        show_depth(load_feed(path, until), symbol, rows);
+        show_stock(load_feed(path, until), symbol, rows, queue);
+        return;
+    }
+    if (flags.contains("--order")) {
+        const auto order = number<std::uint64_t>(take(flags, "--order"), "--order");
+        require_empty(flags);
+        show_order(load_feed(path, until), order);
         return;
     }
     const auto engine = take(flags, "--engine", "fast");
@@ -253,6 +302,8 @@ void book(Flags& flags) {
     std::cout << R"(,"stocks":)" << feed.locates.size() << R"(,"adds":)" << stats.adds
               << R"(,"executions":)" << stats.executions << R"(,"cancels":)" << stats.cancels
               << R"(,"deletes":)" << stats.deletes << R"(,"replaces":)" << stats.replaces
+              << R"(,"executions_first_in_line":)" << stats.executions_first_in_line
+              << R"(,"executions_at_another_price":)" << stats.executions_at_another_price
               << R"(,"executed_shares":)" << stats.executed_shares
               << R"(,"live_orders":)" << stats.live_orders
               << R"(,"peak_live_orders":)" << stats.peak_live_orders;

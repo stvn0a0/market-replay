@@ -121,6 +121,9 @@ expect '"mode":"fast"'
 expect '"engine":"fast"'
 expect '"stocks":64[,}]'
 expect '"service_ns":null[,}]'
+count_of() { sed 's/.*"'"$1"'":\([0-9]*\).*/\1/' "$tmp/json"; }
+[ $(($(count_of executions_first_in_line) + $(count_of executions_at_another_price))) -eq "$(count_of executions)" ] ||
+    fail "generated trades take the first order in line"
 book_report --input "$tmp/a.itch" --engine simple
 expect '"engine":"simple"'
 book_report --input - --sample-every 5 <"$tmp/a.itch"
@@ -133,6 +136,17 @@ head -n 1 "$tmp/out" | grep -Eq '^SYM07 at 09:30:00, after 5065 messages$' || fa
 [ "$(wc -l <"$tmp/out" | tr -d ' ')" -eq 5 ] || fail "title, header and three levels"
 "$replay" book --input "$tmp/a.itch" --until 09:30:00 >"$tmp/report" || fail "until"
 grep -Eq '"messages":(6[5-9]|7[0-9]),' "$tmp/report" || fail "until ignored"
+"$replay" book --input "$tmp/a.itch" --symbol SYM07 --queue 2 >"$tmp/out" || fail "queue"
+[ "$(grep -Ec '^best (bid|ask) [0-9.]+: [0-9]+ orders?, [0-9]+ shares?$' "$tmp/out")" -eq 2 ] || fail "both best prices"
+order=$(awk '$1 == 1 { print $4; exit }' "$tmp/out")
+"$replay" book --input "$tmp/a.itch" --order "$order" >"$tmp/out" || fail "place of order $order"
+grep -Eq "^order $order: bid for [0-9]+ shares? of SYM07 at [0-9.]+$" "$tmp/out" || fail "order description"
+grep -Eq '^place 1 of [0-9]+ in line, 0 shares ahead$' "$tmp/out" || fail "place in line"
+reject "no such order" book --input "$tmp/a.itch" --order 999999999
+reject "queue without symbol" book --input "$tmp/a.itch" --queue 2
+reject "queue and depth" book --input "$tmp/a.itch" --symbol SYM07 --queue 2 --depth 2
+reject "zero queue" book --input "$tmp/a.itch" --symbol SYM07 --queue 0
+reject "order and symbol" book --input "$tmp/a.itch" --symbol SYM07 --order 1
 reject "unknown stock" book --input "$tmp/a.itch" --symbol NOPE
 reject "until before the feed" book --input "$tmp/a.itch" --until 09:29:59
 reject "bad time" book --input "$tmp/a.itch" --until 9:30

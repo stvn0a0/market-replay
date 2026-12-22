@@ -18,6 +18,9 @@ public:
         std::uint32_t shares; // zero marks an empty place
         std::uint32_t price;
         std::uint32_t side_index;
+        // Whether the numbers rose all the way from the first order at this price to this
+        // one when it was added. Removing orders cannot make that untrue.
+        bool in_order;
         // The orders before and after it at this price, in the order they were added. By
         // number, because orders move within the table. The ends are in OrderBook::Line.
         std::uint64_t previous, next;
@@ -53,9 +56,9 @@ public:
     Order& find(std::uint64_t id) { return places_[search(id)]; }
     const Order& find(std::uint64_t id) const { return places_[search(id)]; }
 
-    void insert(Order& empty_place, const Order& order) {
-        empty_place = order;
+    Order& insert(Order& empty_place, const Order& order) {
         ++size_;
+        return empty_place = order;
     }
 
     // Closes the gap by moving later orders back, so that no search stops too early.
@@ -109,21 +112,23 @@ class OrderBook {
         return static_cast<std::size_t>(better - lines.begin());
     }
 
-    Level insert(OrderTable::Order& empty_place, OrderTable::Order order) {
+    // Links an order that was just put in the table to the others at its price.
+    Level join(OrderTable::Order& order) {
         auto& lines = sides_[order.side_index];
         const auto i = position(lines, order.price, order.side_index);
         if (i && lines[i - 1].price == order.price) {
             auto& line = lines[i - 1];
             ++line.orders;
             line.shares += order.shares;
+            auto& last = orders_.find(line.last);
+            last.next = order.id;
             order.previous = line.last;
-            orders_.find(line.last).next = order.id;
+            order.in_order = last.in_order && last.id < order.id;
             line.last = order.id;
         } else {
             lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(i),
                          {{order.price, 1, order.shares}, order.id, order.id});
         }
-        orders_.insert(empty_place, order);
         return lines.back();
     }
 
@@ -182,7 +187,7 @@ public:
     Level add(std::uint64_t id, std::uint16_t stock, Side side, std::uint32_t shares, std::uint32_t price) {
         auto& place = orders_.find(id);
         if (place.shares) duplicate_order();
-        return insert(place, {id, shares, price, index(stock, side), 0, 0});
+        return join(orders_.insert(place, {id, shares, price, index(stock, side), true, 0, 0}));
     }
 
     Level reduce(std::uint64_t id, std::uint32_t shares) { return take(existing(id), shares); }
@@ -197,7 +202,8 @@ public:
         if (orders_.find(new_id).shares) duplicate_order();
         const auto side_index = order.side_index;
         take(order, order.shares);
-        return insert(orders_.find(new_id), {new_id, shares, price, side_index, 0, 0}); // the gap may have moved
+        auto& place = orders_.find(new_id); // searched again, because the gap may have moved
+        return join(orders_.insert(place, {new_id, shares, price, side_index, true, 0, 0}));
     }
 
     std::vector<Level> depth(std::uint16_t stock, Side side) const {
@@ -230,8 +236,10 @@ public:
 
     bool first_in_line(std::uint64_t id) const {
         const auto& order = orders_.find(id);
-        return order.shares && visit(*find_line(order.price, order.side_index),
-                                     [&](const auto& other) { return other.id >= id; });
+        if (!order.shares) return false;
+        const auto& line = *find_line(order.price, order.side_index);
+        if (orders_.find(line.last).in_order) return line.first == id;
+        return visit(line, [&](const auto& other) { return other.id >= id; });
     }
 
     std::size_t live_orders() const { return orders_.size(); }

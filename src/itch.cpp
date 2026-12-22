@@ -14,6 +14,7 @@ namespace {
 std::size_t expected_length(char type) {
     switch (type) {
     case 'R': return 39;
+    case 'H': return 25;
     case 'A': return 36;
     case 'F': return 40;
     case 'E': return 31;

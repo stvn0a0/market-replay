@@ -2,6 +2,7 @@
 #include "book_text.hpp"
 #include "capture.hpp"
 #include "feed.hpp"
+#include "fills.hpp"
 #include "itch.hpp"
 #include "order_book.hpp"
 #include "replay.hpp"
@@ -13,6 +14,7 @@
 #include <iomanip>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -26,6 +28,8 @@ constexpr auto usage = R"(Usage:
   replay book --input FILE [--until HH:MM:SS] [--engine fast|simple] [TIMING]
   replay book --input FILE [--until HH:MM:SS] --symbol NAME [--depth N | --queue N]
   replay book --input FILE [--until HH:MM:SS] --order ID
+  replay fills --input FILE [--from HH:MM:SS] [--until HH:MM:SS] [--symbol NAME]
+               [--within SECONDS]
 TIMING: [--mode fast|paced] [--speed X] [--wait sleep|hybrid] [--sample-every N]
 
 generate writes synthetic quotes (csv, the default) or order messages (itch) to
@@ -38,6 +42,10 @@ of day. Instead of the report, it can show:
   --symbol NAME             that stock's best N price levels (--depth, default 10)
   --symbol NAME --queue N   the first N orders in line at its best bid and best ask
   --order ID                one order's place in line
+fills estimates from the same kind of file how likely an order is to be filled, by its
+place in line. Every second it imagines orders of one share at the front, middle and back
+of the line at the best bid and best ask, and follows what trades within the next
+SECONDS: 1..3600, default 10. It starts --from a time of day, default 09:30:00.
 Every --input accepts - for stdin.
 
 Fast is the default mode. Paced speed: 0.001..1000, up to 3 decimals, default 1.
@@ -226,18 +234,23 @@ void print_title(const replay::ItchCapture& feed, std::string_view symbol) {
     std::cout << symbol << " at " << replay::clock_text(feed.last_ts) << ", after " << feed.messages << " messages\n";
 }
 
-void show_stock(const replay::ItchCapture& feed, const std::string& symbol, std::size_t rows, bool queue) {
+std::uint16_t find_stock(const replay::ItchCapture& feed, const std::string& symbol) {
     const auto stock = feed.locates.find(symbol);
     if (stock == feed.locates.end()) throw std::runtime_error("no stock named " + symbol + " in this feed");
+    return stock->second;
+}
+
+void show_stock(const replay::ItchCapture& feed, const std::string& symbol, std::size_t rows, bool queue) {
+    const auto stock = find_stock(feed, symbol);
     const auto replay = replay_all(feed);
     const auto& book = replay.book();
-    const auto bids = book.depth(stock->second, replay::Side::buy), asks = book.depth(stock->second, replay::Side::sell);
+    const auto bids = book.depth(stock, replay::Side::buy), asks = book.depth(stock, replay::Side::sell);
     print_title(feed, symbol);
     if (queue) {
         for (const auto side : {replay::Side::buy, replay::Side::sell}) {
             const auto& levels = side == replay::Side::buy ? bids : asks;
             const auto price = levels.empty() ? 0 : levels.front().price;
-            replay::print_line(std::cout, side, book.line(stock->second, side, price), price, rows);
+            replay::print_line(std::cout, side, book.line(stock, side, price), price, rows);
         }
     } else {
         replay::print_depth(std::cout, bids, asks, rows);
@@ -261,6 +274,30 @@ void show_order(const replay::ItchCapture& feed, std::uint64_t order) {
     print_title(feed, symbol);
     replay::print_place(std::cout, order, symbol, place,
                         replay.book().line(place.stock, place.side, place.price).size());
+    finish_output();
+}
+
+void fills(Flags& flags) {
+    const std::string path(take(flags, "--input"));
+    const auto from = replay::parse_clock(take(flags, "--from", "09:30:00"));
+    auto until = replay::no_time_limit;
+    if (flags.contains("--until")) until = replay::parse_clock(take(flags, "--until"));
+    std::string symbol;
+    if (flags.contains("--symbol")) symbol = take(flags, "--symbol");
+    const auto seconds = number<std::uint32_t>(take(flags, "--within", "10"), "--within");
+    if (!seconds || seconds > 3600) throw std::invalid_argument("--within must be 1 to 3600 seconds");
+    require_empty(flags);
+
+    const auto feed = load_feed(path, until);
+    std::optional<std::uint16_t> stock;
+    if (!symbol.empty()) stock = find_stock(feed, symbol);
+    const auto within = replay::ns{seconds} * 1'000'000'000;
+    const auto trials = replay::try_fills(feed, from, within, stock);
+    if (trials.empty()) throw std::runtime_error("no stock had both a bid and an ask");
+    std::cout << (stock ? symbol : std::to_string(feed.locates.size()) + " stocks")
+              << ": chance of a fill within " << seconds << " s, joining every second from "
+              << replay::clock_text(trials.front().joined) << " to " << replay::clock_text(trials.back().joined) << '\n';
+    replay::print_fill_odds(std::cout, replay::fill_odds(trials, within));
     finish_output();
 }
 
@@ -337,6 +374,8 @@ int main(int argc, char* argv[]) {
             run(flags);
         } else if (command == "book") {
             book(flags);
+        } else if (command == "fills") {
+            fills(flags);
         } else {
             throw std::invalid_argument("unknown command");
         }

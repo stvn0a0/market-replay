@@ -3,9 +3,9 @@ BUILD ?= build
 CXXFLAGS ?= -O3 -DNDEBUG
 COMMON = -std=c++20 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Isrc -pthread
 HEADERS = $(wildcard src/*.hpp tests/*.hpp)
-SOURCES = src/book_text.cpp src/capture.cpp src/feed.cpp src/itch.cpp src/itch_generate.cpp
+SOURCES = src/book_text.cpp src/capture.cpp src/feed.cpp src/fills.cpp src/itch.cpp src/itch_generate.cpp
 PROGRAM = $(BUILD)/replay
-TESTS = $(BUILD)/unit $(BUILD)/book
+TESTS = $(BUILD)/unit $(BUILD)/book $(BUILD)/fills
 
 .PHONY: all test demo benchmark benchmark-book sanitize
 all: $(PROGRAM)
@@ -22,6 +22,7 @@ $(TESTS): $(BUILD)/%: tests/%.cpp $(SOURCES) $(HEADERS) Makefile | $(BUILD)
 test: $(PROGRAM) $(TESTS)
 	$(BUILD)/unit
 	$(BUILD)/book
+	$(BUILD)/fills
 	sh tests/cli.sh $(PROGRAM)
 
 demo: $(PROGRAM)

@@ -211,6 +211,19 @@ public:
         return {lines.rbegin(), lines.rend()};
     }
 
+    Level best(std::uint16_t stock, Side side) const {
+        const auto& lines = sides_[index(stock, side)];
+        if (lines.empty()) return {};
+        return lines.back();
+    }
+
+    std::optional<Resting> find(std::uint64_t id) const {
+        const auto& order = orders_.find(id);
+        if (!order.shares) return {};
+        return Resting{static_cast<std::uint16_t>(order.side_index / 2),
+                       order.side_index & 1 ? Side::sell : Side::buy, order.price, order.shares};
+    }
+
     std::vector<Waiting> line(std::uint16_t stock, Side side, std::uint32_t price) const {
         std::vector<Waiting> line;
         if (const auto* found = find_line(price, index(stock, side)))
@@ -220,11 +233,10 @@ public:
     }
 
     Place place(std::uint64_t id) const {
-        const auto& order = orders_.find(id);
-        if (!order.shares) unknown_order();
-        Place place{static_cast<std::uint16_t>(order.side_index / 2), order.side_index & 1 ? Side::sell : Side::buy,
-                    order.price, order.shares, 0, 0};
-        visit(*find_line(order.price, order.side_index), [&](const auto& other) {
+        const auto order = find(id);
+        if (!order) unknown_order();
+        Place place{order->stock, order->side, order->price, order->shares, 0, 0};
+        visit(*find_line(order->price, index(order->stock, order->side)), [&](const auto& other) {
             if (other.id < id) {
                 ++place.orders_ahead;
                 place.shares_ahead += other.shares;

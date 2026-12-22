@@ -36,6 +36,9 @@ public:
     // R: names the stock behind a locate number
     std::string_view directory_stock() const { return {reinterpret_cast<const char*>(bytes_ + 11), 8}; }
 
+    // H: T while the stock trades; H, P or Q while it is halted, paused or quote-only
+    char trading_state() const { return static_cast<char>(bytes_[19]); }
+
     // Every order message: A, F (add), E, C (execute), X (cancel), D (delete), U (replace)
     std::uint64_t order() const { return number<8>(11); }
 

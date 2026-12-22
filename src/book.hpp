@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 
 // What every book provides. SimpleBook is the easy one to trust; OrderBook is fast.
@@ -10,6 +11,8 @@
 //   Level remove(order)
 //   Level replace(order, new_order, shares, price)  keeps the stock and side
 //   std::vector<Level> depth(stock, side) const     best price first
+//   Level best(stock, side) const                   zero if the side is empty
+//   std::optional<Resting> find(order) const
 //   std::vector<Waiting> line(stock, side, price) const   oldest order first
 //   Place place(order) const                        where it waits; may walk the line
 //   bool first_in_line(order) const                 false if there is no such order
@@ -31,6 +34,13 @@ struct Level {
     std::uint32_t orders{};
     std::uint64_t shares{};
     bool operator==(const Level&) const = default;
+};
+
+struct Resting {
+    std::uint16_t stock{};
+    Side side{};
+    std::uint32_t price{}, shares{};
+    bool operator==(const Resting&) const = default;
 };
 
 struct Waiting {

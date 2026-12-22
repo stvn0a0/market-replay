@@ -147,6 +147,19 @@ reject "queue without symbol" book --input "$tmp/a.itch" --queue 2
 reject "queue and depth" book --input "$tmp/a.itch" --symbol SYM07 --queue 2 --depth 2
 reject "zero queue" book --input "$tmp/a.itch" --symbol SYM07 --queue 0
 reject "order and symbol" book --input "$tmp/a.itch" --symbol SYM07 --order 1
+"$replay" generate --format itch --events 200000 --seed 42 >"$tmp/long.itch" || fail "18 seconds of feed"
+"$replay" fills --input "$tmp/long.itch" --symbol SYM07 >"$tmp/out" || fail "fill odds"
+[ "$(head -n 1 "$tmp/out")" = "SYM07: chance of a fill within 10 s, joining every second from 09:30:01 to 09:30:07" ] ||
+    fail "fill odds title"
+[ "$(awk 'NR > 2 { samples += $2; rows++ } END { print samples, rows }' "$tmp/out")" = "14 5" ] || fail "fill odds samples"
+"$replay" fills --input "$tmp/long.itch" --from 09:30:05 --within 3 >"$tmp/out" || fail "fill odds of all stocks"
+[ "$(head -n 1 "$tmp/out")" = "64 stocks: chance of a fill within 3 s, joining every second from 09:30:05 to 09:30:14" ] ||
+    fail "fill odds options"
+reject "feed too short for fill odds" fills --input "$tmp/a.itch"
+reject "fill odds from after the feed" fills --input "$tmp/long.itch" --from 09:40:00
+reject "fill odds of an unknown stock" fills --input "$tmp/long.itch" --symbol NOPE
+reject "fill odds within no time" fills --input "$tmp/long.itch" --within 0
+reject "fill odds with timing" fills --input "$tmp/long.itch" --mode paced
 reject "unknown stock" book --input "$tmp/a.itch" --symbol NOPE
 reject "until before the feed" book --input "$tmp/a.itch" --until 09:29:59
 reject "bad time" book --input "$tmp/a.itch" --until 9:30

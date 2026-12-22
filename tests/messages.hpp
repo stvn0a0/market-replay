@@ -26,6 +26,9 @@ inline std::string start(char type, std::uint16_t locate, std::uint64_t ts) {
 inline std::string directory(std::uint16_t locate, std::uint64_t ts, std::string_view stock) {
     return frame(start('R', locate, ts) + padded(stock) + "QN" + big(100, 4) + "NCZ PNN1N" + big(0, 4) + "N");
 }
+inline std::string trading(std::uint16_t locate, std::uint64_t ts, char state) {
+    return frame(start('H', locate, ts) + padded("TEST") + state + " " + "LUDP");
+}
 inline std::string add(std::uint16_t locate, std::uint64_t ts, std::uint64_t order, char side,
                        std::uint32_t shares, std::uint32_t price, std::string_view firm = "") {
     return frame(start(firm.empty() ? 'A' : 'F', locate, ts) + big(order, 8) + side + big(shares, 4)

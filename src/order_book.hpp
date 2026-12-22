@@ -68,8 +68,8 @@ public:
 };
 
 // The fast version. Each side of each stock is one sorted array of price levels with
-// the best price last: most changes happen near the best price, so searches from the
-// end are short and inserts move little.
+// the best price last: most changes happen near the best price, so inserting and
+// removing levels moves little.
 class OrderBook {
     OrderTable orders_;
     std::vector<std::vector<Level>> sides_ = std::vector<std::vector<Level>>(2 * 65'536);
@@ -83,12 +83,13 @@ class OrderBook {
         return side_index & 1 ? ~price : price;
     }
 
-    // One past the last level that is no better than this price.
+    // One past the last level that is no better than this price. A scan from the best
+    // price is as fast in a quiet market, but loses once orders arrive far from it.
     static std::size_t position(const std::vector<Level>& levels, std::uint32_t price, std::uint32_t side_index) {
-        const auto wanted = rank(price, side_index);
-        auto i = levels.size();
-        while (i && rank(levels[i - 1].price, side_index) > wanted) --i;
-        return i;
+        const auto better = std::upper_bound(
+            levels.begin(), levels.end(), rank(price, side_index),
+            [&](std::uint32_t wanted, const Level& level) { return wanted < rank(level.price, side_index); });
+        return static_cast<std::size_t>(better - levels.begin());
     }
 
     Level insert(OrderTable::Order& empty_place, const OrderTable::Order& order) {

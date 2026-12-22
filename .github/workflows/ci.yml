@@ -1,0 +1,34 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, cxx: g++ }
+          - { os: ubuntu-24.04, cxx: clang++ }
+          - { os: macos-15, cxx: clang++ }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: make -j2 CXX=${{ matrix.cxx }} test
+      # Checks that the driver and program still agree. Shared runners are too
+      # noisy for the timings to mean anything.
+      - run: python3 bench/run.py ./build/replay --events 20000 --trials 1
+
+  sanitize:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: UBSAN_OPTIONS=halt_on_error=1 make -j2 sanitize

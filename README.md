@@ -34,8 +34,15 @@ Two events share a timestamp; row order breaks the tie.
 # Measure service time separately, sampling rows 1, 101, 201, ...
 ./build/replay run --input quotes.csv --sample-every 100
 
+# Validate once and save a binary capture that loads about ten times faster.
+./build/replay convert --input quotes.csv --output quotes.bin
+./build/replay run --input quotes.bin
+
 # Replay a short feed at twice the original speed. Use - to read stdin.
 ./build/replay generate --events 2000 --seed 42 | ./build/replay run --input - --mode paced --speed 2 --sample-every 1
+
+# Release each event much closer to its time, at the cost of a busy CPU core.
+./build/replay generate --events 2000 --seed 42 | ./build/replay run --input - --mode paced --wait hybrid
 ```
 
 Each successful `run` writes one JSON object. Invalid captures and argument
@@ -50,6 +57,7 @@ errors return a nonzero exit code with a diagnostic on stderr. Use
 | `elapsed_ns` | Monotonic wall time around the replay loop, including pacing and enabled instrumentation. Excludes preload, cache initialization, buffer reservation, final cache scan, percentile sorting and output. |
 | `events_per_second` | Event count × 10⁹ / elapsed_ns. Null for zero elapsed ticks. Use **fast, sampling off** for throughput. |
 | `service_ns` | Time bracketing the quote handler, including timer overhead. Does not include the pacing wait. Null by default. `--sample-every N` times zero-based indices 0, N, 2N, …; zero disables it. |
+| `wait` | Paced only: `sleep` or `hybrid`. Compare `dispatch_lag_ns` only between runs that used the same one. Null in fast mode. |
 | `dispatch_lag_ns` | Paced only, all events: observed clock at release from the wait minus target time, before recording lag and invoking the handler. Includes scheduler jitter and backlog. Null in fast mode. |
 | `checksum` | Order-sensitive 64-bit hexadecimal fingerprint over all quote fields. A regression check, not a cryptographic proof. |
 
@@ -62,14 +70,17 @@ sampling can miss patterned stalls.
 
 ## Replay design
 
-1. [Load and validate](src/feed.cpp) the entire capture into a contiguous
-   array of integer quotes. A bad row stops the run before any callbacks.
+1. Load and validate the entire [CSV](src/feed.cpp) or [binary](src/capture.cpp)
+   capture into a contiguous array of integer quotes. Both formats go through the
+   same checks, and a bad row stops the run before any callbacks.
 2. In [the replay loop](src/replay.hpp), fast mode without instrumentation
    reads the clock only at the start and end. Paced mode releases event i at
    an absolute target of `start + floor((ts_i − ts_0) × 1000 / speed_milli)` ns.
    The scale is fixed-point: `--speed 0.5` gives 500, `--speed 2` gives 2000.
-   The timer sleeps until a future deadline; late events run immediately, in
+   The timer waits for a future deadline; late events run immediately, in
    order, with no drops. Oversleep does not shift later deadlines.
+   `--wait sleep` leaves the whole wait to the scheduler. `--wait hybrid` ends
+   the sleep 200 μs early and polls the clock for the rest.
 3. The handler indexes a fixed 4,096-slot cache by symbol, replaces the
    previous bid, ask and sizes, counts bid changes after the first quote per
    symbol, tracks the maximum spread and updates a rolling checksum. After
@@ -95,9 +106,13 @@ seq,ts_ns,symbol,bid_ticks,ask_ticks,bid_size,ask_size
 - Symbol IDs 0–4095. Prices in ticks and sizes are positive unsigned 32-bit
   integers. Require strictly positive spread; locked and crossed quotes are
   rejected deliberately. Every event is a complete snapshot for one symbol.
+- Binary captures are little-endian: an 8-byte signature, a 64-bit event count and
+  the 64-bit `checksum` that `run` reports, then one 32-byte record per event (64-bit
+  timestamp, then sequence, symbol, bid, ask, bid size and ask size, 32 bits each).
+  Truncated files, trailing data and any single flipped bit are rejected.
 - Paced speeds 0.001× to 1000× with up to three fractional digits. Maximum
   scheduled duration one hour. Fast mode ignores timestamp gaps and rejects
-  the `--speed` flag.
+  the `--speed` and `--wait` flags.
 - The synthetic generator uses a seeded `mt19937_64` stream (default seed 42),
   64 symbols, short bid random walks, 1–4 tick spreads and intervals of
   50–150 μs with roughly 10% tied timestamps. It is a test workload, not a
@@ -111,27 +126,50 @@ make -s benchmark
 python3 bench/run.py ./build/replay --events 1000000 --trials 7 > my-run.json
 ```
 
-[Reference results](bench/sample.json) from a shared Linux x86-64 cloud
-environment: Debian 13, reported Intel Xeon Platinum 8370C, GCC 14.2,
-`-O3 -DNDEBUG`, one replay thread, no CPU pinning. The
-[driver](bench/run.py) runs one unreported warm-up, then launches one process
-per trial on the same file. Results vary with machine and load.
+Measured on an AMD Ryzen 7 7800X3D running Ubuntu 24.04 under WSL2 on Windows 11,
+GCC 13.3, `-O3 -DNDEBUG`, one replay thread, no CPU pinning. The
+[driver](bench/run.py) makes unreported warm-up runs, then launches one process per
+trial on the same files. Results vary with machine and load.
 
-| Workload | Observed result |
-| --- | --- |
-| 7 fast passes × 1,000,000 events, seed 42 | Median **152.3M events/s**; range 128.2M to 166.3M. Median loop 6.56 ms; median CSV load 165.09 ms. |
-| Separate 1,000,000-event fast pass, every handler timed | Service p50 / p95 / p99: **20 / 28 / 30 ns**, including clock overhead. Throughput fell to 17.2M events/s. |
-| 2,000-event paced fixture, 1× | Dispatch lag p50 / p95 / p99: **57.2 / 74.3 / 126.5 μs**. |
-| Same paced fixture, 10× | Dispatch lag p50 / p95 / p99: **31.7 / 62.1 / 99.0 μs**. |
+"Before" is the [first version](bench/before.json) (commit `2693682`, using its own
+driver). "After" is [this version](bench/sample.json). Each value is the median of 15
+trials; for lag, the median of the 15 percentiles.
 
-The million-row fingerprint was `3fd1fa072471f14b` with and without sampling.
-The short fixture matched its own fast baseline at both speeds.
+| Loading 1,000,000 events, seed 42 | Before | After |
+| --- | ---: | ---: |
+| CSV | 111.8 ms | **64.2 ms** |
+| Binary capture | not available | **9.7 ms** |
 
-**Interpretation:** the median CSV load took about 25 times as long as the
-uninstrumented loop. A faster parser or a validated binary capture format is a
-better first experiment for reducing total runtime than optimizing the handler.
-The 10× fixture can incur shorter measured waits because more targets are
-already due; one trial per speed is not evidence of better scheduling.
+| Dispatch lag, 2,000 events | Wait | p50 | p95 | p99 |
+| --- | --- | ---: | ---: | ---: |
+| 1× speed | sleep | 82.8 μs | 112.0 μs | 286.5 μs |
+| 1× speed | hybrid | **0.013 μs** | 21.3 μs | 236.7 μs |
+| 10× speed | sleep | 45.3 μs | 89.2 μs | 182.7 μs |
+| 10× speed | hybrid | **0.012 μs** | 6.6 μs | 61.2 μs |
+
+The replay loop itself did not change: median 197M events/s, and with every handler
+timed, service p50 / p95 / p99 of 22 / 32 / 33 ns including clock overhead. The
+million-row fingerprint was `3fd1fa072471f14b` in every run, before and after, from
+CSV and from binary.
+
+**What the measurements showed**
+
+- **Reading lines was not the slow part of loading.** Replacing `getline` with block
+  reads saved only about 15%. Converting digits was the largest single cost. Reserving
+  the array up front and trimming per-field overhead gave most of the CSV gain.
+- **A cleverer digit parser was not worth it.** Converting eight digits at a time with
+  bit operations was only about 3 ms faster than `std::from_chars`, so the standard
+  function stayed. Skipping text altogether is what makes the binary format fast.
+- **Most of a plain sleep's lateness is deliberate.** Linux delays wake-ups by up to
+  50 μs by default to group timers together. Turning that off cut the median from about
+  83 to 33 μs. Polling removes the rest without a Linux-only setting.
+- **Hybrid fixes the typical event, not the worst one.** When the operating system or
+  virtual machine pauses the process, polling is paused too. In an earlier run of the
+  same benchmark, hybrid's 1× p99 was worse than sleep's (630 against 201 μs). It also
+  kept a core about 95% busy on this feed.
+
+The same comparison run twice put the CSV gain at 2.3× and 1.7×; the table shows the
+second run. At 10×, waits can look shorter because more targets are already due.
 
 ### Boundaries and verification
 
@@ -142,9 +180,10 @@ already due; one trial per speed is not evidence of better scheduling.
 - This is a local synthetic benchmark, not exchange-to-application latency,
   a real-time guarantee, a live feed parser or a full depth book. The short
   hot-loop runs and shared host make absolute rates noisy.
-- `make sanitize` builds separate AddressSanitizer and UndefinedBehaviorSanitizer
-  tests. Release and sanitizer tests passed on the Linux host; its tracing
-  environment prevented LeakSanitizer from running, so the sanitizer pass used
-  `ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 make sanitize`.
-  macOS was not tested. Use a new build directory when switching compilers
+- [GitHub Actions](.github/workflows/ci.yml) runs the tests with GCC and Clang on
+  Linux, Clang on macOS, and `make sanitize` (AddressSanitizer with leak checking, and
+  UndefinedBehaviorSanitizer). Native Windows is not a target; use WSL.
+- The block-reading CSV loader was compared with the original on over 16 million randomly
+  damaged inputs: same rows or same error every time, apart from clearer wording for
+  overlong rows. Use a new build directory when switching compilers
   or flags, e.g. `make BUILD=build-clang CXX=clang++ test`.

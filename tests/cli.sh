@@ -26,7 +26,10 @@ run_report() {
     expect '"events":'"$count"'[,}]'
     expect '"checksum":"[^"]+"'
     expect '"elapsed_ns":[0-9]+[,}]'
-    expect '"events_per_second":[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?[,}]'
+    # A few rows can finish within one tick of a coarse clock: no rate to report.
+    if ! grep -Fq '"elapsed_ns":0,"events_per_second":null,' "$tmp/json"; then
+        expect '"events_per_second":[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?[,}]'
+    fi
 }
 checksum() { sed 's/.*"checksum":"\([^"]*\)".*/\1/' "$tmp/json"; }
 histogram() {
@@ -56,6 +59,7 @@ if cmp -s "$tmp/a.csv" "$tmp/c.csv"; then fail "distinct seeds gave identical CS
 run_report 5 --input "$tmp/a.csv"
 expected=$(checksum)
 expect '"mode":"fast"'
+expect '"wait":null[,}]'
 expect '"service_ns":null[,}]'
 expect '"dispatch_lag_ns":null[,}]'
 run_report 5 --input - --mode fast --sample-every 2 <"$tmp/a.csv"
@@ -65,8 +69,37 @@ expect '"dispatch_lag_ns":null[,}]'
 run_report 5 --input "$tmp/a.csv" --mode paced --speed 10 --sample-every 1
 [ "$(checksum)" = "$expected" ] || fail "paced mode changed checksum"
 expect '"mode":"paced"'
+expect '"wait":"sleep"'
 histogram service_ns 5
 histogram dispatch_lag_ns 5
+
+run_report 5 --input "$tmp/a.csv" --mode paced --wait hybrid
+[ "$(checksum)" = "$expected" ] || fail "hybrid wait changed checksum"
+expect '"wait":"hybrid"'
+histogram dispatch_lag_ns 5
+
+# A binary capture replays to the same result, from a file or a pipe.
+"$replay" convert --input "$tmp/a.csv" --output "$tmp/a.bin" >"$tmp/out" || fail "convert"
+[ ! -s "$tmp/out" ] || fail "convert wrote to stdout"
+[ "$(wc -c <"$tmp/a.bin" | tr -d ' ')" -eq 184 ] || fail "wrong binary size for 5 events"
+run_report 5 --input "$tmp/a.bin"
+[ "$(checksum)" = "$expected" ] || fail "binary capture changed checksum"
+cat "$tmp/a.bin" | "$replay" run --input - >"$tmp/report" || fail "binary from a pipe"
+grep -Fq "$expected" "$tmp/report" || fail "binary pipe changed checksum"
+"$replay" convert --input - --output "$tmp/b.bin" <"$tmp/a.csv" || fail "convert from stdin"
+cmp -s "$tmp/a.bin" "$tmp/b.bin" || fail "convert is not repeatable"
+
+# Bad input or arguments must never replace a file that is already there.
+printf '%s\n' "$header" 1,0,0,2,1,1,1 >"$tmp/bad.csv"
+reject "convert of a bad row" convert --input "$tmp/bad.csv" --output "$tmp/b.bin"
+cmp -s "$tmp/a.bin" "$tmp/b.bin" || fail "failed convert changed the output file"
+cp "$tmp/a.csv" "$tmp/same.csv"
+reject "convert onto its input" convert --input "$tmp/same.csv" --output "$tmp/same.csv"
+cmp -s "$tmp/a.csv" "$tmp/same.csv" || fail "convert destroyed its input"
+reject "convert without output" convert --input "$tmp/a.csv"
+reject "convert to a missing folder" convert --input "$tmp/a.csv" --output "$tmp/none/a.bin"
+head -c 100 "$tmp/a.bin" >"$tmp/cut.bin"
+reject "truncated binary" run --input "$tmp/cut.bin"
 
 # Accept equal timestamps and the upper uint32/symbol boundaries.
 first=1,7,4095,1,4294967295,4294967295,1
@@ -98,6 +131,8 @@ reject "missing file" run --input "$tmp/missing.csv"
 reject "unknown flag" run --input "$tmp/a.csv" --bogus
 reject "invalid mode" run --input "$tmp/a.csv" --mode unknown
 reject "invalid speed" run --input "$tmp/a.csv" --mode paced --speed 0
+reject "invalid wait" run --input "$tmp/a.csv" --mode paced --wait spin
+reject "wait in fast mode" run --input "$tmp/a.csv" --wait hybrid
 reject "invalid sampling" run --input "$tmp/a.csv" --sample-every -1
 reject "invalid event count" generate --events -1 --seed 42
 printf '%s\n' "CLI integration checks passed"

@@ -35,29 +35,44 @@ def validate(row, reference):
 
 
 def benchmark(binary, folder, count, repeats):
-    big, small = folder / "big.csv", folder / "small.csv"
+    big, small, packed = folder / "big.csv", folder / "small.csv", folder / "big.bin"
     feed(binary, big, count)
+    subprocess.run([binary, "convert", "--input", str(big), "--output", str(packed)], check=True)
     reference = run(binary, big)  # warm file cache; do not report this trial
     if reference["events"] != count:
         raise ValueError("event count mismatch")
-    fast = [run(binary, big) for _ in range(repeats)]
+    run(binary, packed)
+    # Alternate the formats, so that a slow spell on the machine affects both.
+    pairs = [(run(binary, big), run(binary, packed)) for _ in range(repeats)]
+    fast, from_binary = [list(rows) for rows in zip(*pairs)]
     profile = run(binary, big, "--sample-every", "1")
     if profile["service_ns"]["samples"] != count:
         raise ValueError("missing service observations")
-    for row in fast + [profile]:
+    for row in fast + from_binary + [profile]:
         validate(row, reference)
 
     # Use a short, distinct fixture for pacing. Check against its own fast pass.
     feed(binary, small, 2000)
     baseline = run(binary, small)
-    paced = [run(binary, small, "--mode", "paced", "--speed", x) for x in ("1", "10")]
-    for row in paced:
-        validate(row, baseline)
-        if row["dispatch_lag_ns"]["samples"] != 2000:
-            raise ValueError("missing dispatch observations")
+    cases = [(speed, wait) for speed in ("1", "10") for wait in ("sleep", "hybrid")]
+    lags = {case: [] for case in cases}
+    for _ in range(repeats):
+        for speed, wait in cases:
+            row = run(binary, small, "--mode", "paced", "--speed", speed, "--wait", wait)
+            validate(row, baseline)
+            if row["wait"] != wait or row["dispatch_lag_ns"]["samples"] != 2000:
+                raise ValueError("missing dispatch observations")
+            lags[speed, wait].append(row["dispatch_lag_ns"])
+    paced = [{
+        "speed": speed, "wait": wait, "events_per_trial": 2000, "trials": repeats,
+        "median_dispatch_lag_ns": {key: median(lag[key] for lag in lags[speed, wait])
+                                   for key in ("p50", "p95", "p99", "max")},
+        "dispatch_lag_ns": lags[speed, wait],
+    } for speed, wait in cases]
 
     rates = [row["events_per_second"] for row in fast]
     loads = [row["load_ns"] for row in fast]
+    binary_loads = [row["load_ns"] for row in from_binary]
     return {
         "os": platform.system(), "arch": platform.machine(), "seed": 42,
         "fast": {
@@ -65,6 +80,7 @@ def benchmark(binary, folder, count, repeats):
             "events_per_second": rates, "median_events_per_second": median(rates),
             "median_load_ns": median(loads), "elapsed_ns": [row["elapsed_ns"] for row in fast],
             "load_ns": loads,
+            "median_binary_load_ns": median(binary_loads), "binary_load_ns": binary_loads,
         },
         "instrumented": profile,
         "paced": paced,

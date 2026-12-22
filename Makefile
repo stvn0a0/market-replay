@@ -2,7 +2,8 @@ CXX ?= c++
 BUILD ?= build
 CXXFLAGS ?= -O3 -DNDEBUG
 COMMON = -std=c++20 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Isrc -pthread
-HEADERS = src/feed.hpp src/replay.hpp
+HEADERS = src/capture.hpp src/feed.hpp src/replay.hpp
+SOURCES = src/capture.cpp src/feed.cpp
 PROGRAM = $(BUILD)/replay
 TESTS = $(BUILD)/unit
 
@@ -12,11 +13,11 @@ all: $(PROGRAM)
 $(BUILD):
 	mkdir -p "$@"
 
-$(PROGRAM): src/main.cpp src/feed.cpp $(HEADERS) Makefile | $(BUILD)
-	$(CXX) $(CPPFLAGS) $(COMMON) $(CXXFLAGS) src/main.cpp src/feed.cpp $(LDFLAGS) -o "$@"
+$(PROGRAM): src/main.cpp $(SOURCES) $(HEADERS) Makefile | $(BUILD)
+	$(CXX) $(CPPFLAGS) $(COMMON) $(CXXFLAGS) src/main.cpp $(SOURCES) $(LDFLAGS) -o "$@"
 
-$(TESTS): tests/unit.cpp src/feed.cpp $(HEADERS) Makefile | $(BUILD)
-	$(CXX) $(CPPFLAGS) $(COMMON) $(CXXFLAGS) tests/unit.cpp src/feed.cpp $(LDFLAGS) -o "$@"
+$(TESTS): tests/unit.cpp $(SOURCES) $(HEADERS) Makefile | $(BUILD)
+	$(CXX) $(CPPFLAGS) $(COMMON) $(CXXFLAGS) tests/unit.cpp $(SOURCES) $(LDFLAGS) -o "$@"
 
 test: $(PROGRAM) $(TESTS)
 	$(TESTS)

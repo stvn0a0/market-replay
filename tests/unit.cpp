@@ -1,6 +1,8 @@
+#include "capture.hpp"
 #include "feed.hpp"
 #include "replay.hpp"
 
+#include <cstring>
 #include <iostream>
 #include <limits>
 #include <sstream>
@@ -133,6 +135,70 @@ void test_read_failure() {
     rejects([&] { load(in); }, "input read failed");
 }
 
+void test_binary() {
+    std::stringstream csv;
+    generate(csv, 3, 42);
+    const auto rows = load(csv);
+    const auto save = [](const std::vector<Quote>& quotes) {
+        std::ostringstream out;
+        save_binary(out, quotes);
+        return out.str();
+    };
+    const auto read = [](const std::string& bytes) {
+        std::istringstream in(bytes);
+        return load_any(in);
+    };
+    const auto good = save(rows);
+    check(good.size() == 24 + 3 * 32, "24-byte header, 32-byte records");
+    check(read(good) == rows, "binary round trip");
+    check(read(csv.str()) == rows, "CSV is still recognized");
+
+    // The stored fingerprint is the one `run` prints, so the two can be compared.
+    FakeTimer t;
+    std::uint64_t stored{};
+    std::memcpy(&stored, good.data() + 16, sizeof stored);
+    check(stored == play(rows, {}, t).stats.checksum, "stored fingerprint");
+
+    // More records than one read block holds.
+    std::stringstream large;
+    generate(large, 50'000, 42);
+    const auto many = load(large);
+    check(read(save(many)) == many, "50,000-row round trip");
+
+    for (std::size_t size = 1; size < good.size(); ++size)
+        rejects([&] { read(good.substr(0, size)); }, "truncated");
+    rejects([&] { read(""); }, "missing header");
+    rejects([&] { read(good + '\0'); }, "after the last record");
+    // A flipped bit often leaves a plausible quote: only the fingerprint shows it.
+    for (std::size_t bit = 0; bit < good.size() * 8; ++bit) {
+        auto damaged = good;
+        damaged[bit / 8] = static_cast<char>(damaged[bit / 8] ^ (1 << (bit % 8)));
+        rejects([&] { read(damaged); }, "");
+    }
+    auto plausible = good;
+    plausible[24 + 24] ^= 2; // first record, bid size
+    rejects([&] { read(plausible); }, "fingerprint");
+
+    // Same rules as CSV, even when the fingerprint matches.
+    auto wrong = rows;
+    wrong[1].ask_ticks = wrong[1].bid_ticks;
+    rejects([&] { read(save(wrong)); }, "record 2: require 0 < bid < ask");
+    wrong = rows;
+    wrong[2].seq = 9;
+    rejects([&] { read(save(wrong)); }, "record 3: expected sequence 3");
+    wrong = rows;
+    wrong[0].ts_ns = rows[1].ts_ns + 1;
+    rejects([&] { read(save(wrong)); }, "record 2: timestamp moved backwards");
+    rejects([&] { read(save({})); }, "event count out of range");
+    auto huge = good;
+    huge[15] = 1; // top byte of the count
+    rejects([&] { read(huge); }, "event count out of range");
+
+    FailingBuffer failing(good.substr(0, 60));
+    std::istream in(&failing);
+    rejects([&] { load_any(in); }, "input read failed");
+}
+
 void test_ranks() {
     std::vector<ns> v;
     check(summarize(v).samples == 0, "no samples");
@@ -192,6 +258,7 @@ int main() {
         test_read_blocks();
         test_row_limits();
         test_read_failure();
+        test_binary();
         test_ranks();
         test_replay();
         std::cout << checks << " unit checks passed\n";

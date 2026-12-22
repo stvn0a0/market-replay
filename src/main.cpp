@@ -1,7 +1,9 @@
+#include "capture.hpp"
 #include "feed.hpp"
 #include "replay.hpp"
 
 #include <charconv>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -14,10 +16,13 @@ namespace {
 using namespace std::string_view_literals;
 constexpr auto usage = R"(Usage:
   replay generate --events N [--seed S] > quotes.csv
+  replay convert --input FILE --output FILE
   replay run --input FILE [--mode fast|paced] [--speed X] [--sample-every N]
 
 generate writes synthetic quotes to stdout. N: 1..5000000. Seed defaults to 42.
-run validates and preloads CSV (use - for stdin), then writes one JSON report.
+convert validates a capture and saves it in a binary format that loads faster.
+run validates and preloads a capture, then writes one JSON report.
+Both read CSV or binary, and accept - for stdin.
 Fast is the default. Paced speed: 0.001..1000, up to 3 decimals, default 1.
 Sampling: 0 disables service timing (default); N > 0 times rows 1, 1+N, ...
 )"sv;
@@ -109,6 +114,30 @@ void report(const replay::Result& r, replay::Options options, replay::ns load_ns
     if (!std::cout.flush()) throw std::runtime_error("report output failed");
 }
 
+std::istream& open_input(std::ifstream& file, const std::string& path) {
+    if (path == "-") return std::cin;
+    file.open(path, std::ios::binary);
+    if (!file) throw std::runtime_error("cannot open " + path);
+    return file;
+}
+
+void convert(Flags& flags) {
+    const std::string input(take(flags, "--input"));
+    const std::string output(take(flags, "--output"));
+    require_empty(flags);
+    std::error_code ignored; // a missing output file is the normal case
+    if (std::filesystem::equivalent(input, output, ignored))
+        throw std::invalid_argument("--input and --output are the same file");
+
+    // Open the output only after the whole input proved valid, so that a bad
+    // capture never replaces a good one.
+    std::ifstream file;
+    const auto data = replay::load_any(open_input(file, input));
+    std::ofstream out(output, std::ios::binary);
+    if (!out) throw std::runtime_error("cannot write " + output);
+    replay::save_binary(out, data);
+}
+
 void run(Flags& flags) {
     const std::string path(take(flags, "--input"));
     const auto mode = take(flags, "--mode", "fast");
@@ -120,12 +149,9 @@ void run(Flags& flags) {
     require_empty(flags);
 
     std::ifstream file;
-    if (path != "-") {
-        file.open(path, std::ios::binary);
-        if (!file) throw std::runtime_error("cannot open " + path);
-    }
+    auto& input = open_input(file, path);
     replay::SteadyTimer timer;
-    const auto data = replay::load(path == "-" ? std::cin : file);
+    const auto data = replay::load_any(input);
     const auto load_ns = timer.now();
     const auto result = replay::play(data, options, timer);
     report(result, options, load_ns);
@@ -148,6 +174,8 @@ int main(int argc, char* argv[]) {
             const auto seed = number<std::uint64_t>(take(flags, "--seed", "42"), "--seed");
             require_empty(flags);
             replay::generate(std::cout, count, seed);
+        } else if (command == "convert") {
+            convert(flags);
         } else if (command == "run") {
             run(flags);
         } else {

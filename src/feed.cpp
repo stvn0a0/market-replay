@@ -13,7 +13,7 @@
 namespace replay {
 namespace {
 [[noreturn]] void row_error(std::size_t line, std::string_view problem) {
-    throw std::runtime_error("line " + std::to_string(line) + ": " + std::string(problem));
+    reject("line", line, problem);
 }
 
 constexpr std::size_t max_row_bytes = 160; // excluding CR and LF
@@ -78,10 +78,6 @@ Quote parse(std::string_view row, std::size_t line) {
     field(q.ask_ticks, "ask_ticks");
     field(q.bid_size, "bid_size");
     field(q.ask_size, "ask_size", true);
-    if (q.seq != line - 1) row_error(line, "expected sequence " + std::to_string(line - 1));
-    if (q.symbol >= max_symbols) row_error(line, "symbol out of range");
-    if (!q.bid_ticks || q.ask_ticks <= q.bid_ticks) row_error(line, "require 0 < bid < ask");
-    if (!q.bid_size || !q.ask_size) row_error(line, "sizes must be positive");
     return q;
 }
 
@@ -101,6 +97,11 @@ std::size_t most_rows(std::istream& in) {
 }
 } // namespace
 
+void reject(std::string_view unit, std::size_t position, std::string_view problem) {
+    throw std::runtime_error(std::string(unit) + ' ' + std::to_string(position) + ": "
+                             + std::string(problem));
+}
+
 std::vector<Quote> load(std::istream& in, std::size_t block_bytes) {
     std::vector<Quote> quotes;
     quotes.reserve(most_rows(in));
@@ -116,10 +117,8 @@ std::vector<Quote> load(std::istream& in, std::size_t block_bytes) {
             continue;
         }
         if (quotes.size() == max_events) row_error(line, "event limit exceeded");
-        auto q = parse(row, line);
-        if (!quotes.empty() && q.ts_ns < quotes.back().ts_ns) {
-            row_error(line, "timestamp moved backwards");
-        }
+        const auto q = parse(row, line);
+        validate(q, line - 1, quotes.empty() ? 0 : quotes.back().ts_ns, "line", line);
         quotes.push_back(q);
     }
     if (in.bad()) throw std::runtime_error("input read failed");

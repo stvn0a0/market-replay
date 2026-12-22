@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <bit>
 #include <chrono>
 #include <cstddef>
 #include <span>
@@ -37,7 +36,7 @@ struct Options {
 };
 
 struct Stats {
-    std::uint64_t checksum = 0x6a09e667f3bcc909ULL;
+    std::uint64_t checksum = checksum_seed;
     std::uint32_t symbols{};
     std::uint32_t bid_changes{};
     std::uint32_t max_spread_ticks{};
@@ -51,10 +50,6 @@ class QuoteCache {
     std::array<Top, max_symbols> book_{};
     Stats stats_{};
 
-    static constexpr std::uint64_t pair(std::uint32_t high, std::uint32_t low) {
-        return (static_cast<std::uint64_t>(high) << 32) | low;
-    }
-
 public:
     // Receives only validated Level 1 snapshots. No dynamic allocation or I/O.
     void apply(const Quote& q) {
@@ -63,11 +58,7 @@ public:
         else if (old.bid != q.bid_ticks) ++stats_.bid_changes;
         stats_.max_spread_ticks = std::max(stats_.max_spread_ticks, q.ask_ticks - q.bid_ticks);
         old = {q.bid_ticks, q.ask_ticks, q.bid_size, q.ask_size};
-
-        // Order-sensitive, non-cryptographic fingerprint over every row.
-        auto a = q.ts_ns ^ std::rotl(pair(q.seq, q.symbol), 13);
-        auto b = pair(q.bid_ticks, q.ask_ticks) ^ std::rotl(pair(q.bid_size, q.ask_size), 29);
-        stats_.checksum = std::rotl(stats_.checksum ^ a, 23) * 0x9e3779b185ebca87ULL + b;
+        stats_.checksum = mix(stats_.checksum, q);
     }
 
     Stats finish() const {

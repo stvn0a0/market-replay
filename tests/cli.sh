@@ -71,6 +71,29 @@ expect '"mode":"paced"'
 histogram service_ns 5
 histogram dispatch_lag_ns 5
 
+# A binary capture replays to the same result, from a file or a pipe.
+"$replay" convert --input "$tmp/a.csv" --output "$tmp/a.bin" >"$tmp/out" || fail "convert"
+[ ! -s "$tmp/out" ] || fail "convert wrote to stdout"
+[ "$(wc -c <"$tmp/a.bin" | tr -d ' ')" -eq 184 ] || fail "wrong binary size for 5 events"
+run_report 5 --input "$tmp/a.bin"
+[ "$(checksum)" = "$expected" ] || fail "binary capture changed checksum"
+cat "$tmp/a.bin" | "$replay" run --input - >"$tmp/report" || fail "binary from a pipe"
+grep -Fq "$expected" "$tmp/report" || fail "binary pipe changed checksum"
+"$replay" convert --input - --output "$tmp/b.bin" <"$tmp/a.csv" || fail "convert from stdin"
+cmp -s "$tmp/a.bin" "$tmp/b.bin" || fail "convert is not repeatable"
+
+# Bad input or arguments must never replace a file that is already there.
+printf '%s\n' "$header" 1,0,0,2,1,1,1 >"$tmp/bad.csv"
+reject "convert of a bad row" convert --input "$tmp/bad.csv" --output "$tmp/b.bin"
+cmp -s "$tmp/a.bin" "$tmp/b.bin" || fail "failed convert changed the output file"
+cp "$tmp/a.csv" "$tmp/same.csv"
+reject "convert onto its input" convert --input "$tmp/same.csv" --output "$tmp/same.csv"
+cmp -s "$tmp/a.csv" "$tmp/same.csv" || fail "convert destroyed its input"
+reject "convert without output" convert --input "$tmp/a.csv"
+reject "convert to a missing folder" convert --input "$tmp/a.csv" --output "$tmp/none/a.bin"
+head -c 100 "$tmp/a.bin" >"$tmp/cut.bin"
+reject "truncated binary" run --input "$tmp/cut.bin"
+
 # Accept equal timestamps and the upper uint32/symbol boundaries.
 first=1,7,4095,1,4294967295,4294967295,1
 printf '%s\n' "$header" "$first" '2,7,0,1,2,1,1' >"$tmp/ties.csv"

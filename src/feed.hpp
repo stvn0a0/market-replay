@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <iosfwd>
 #include <string_view>
@@ -24,5 +25,6 @@ struct Quote {
 };
 
 void generate(std::ostream& out, std::uint32_t count, std::uint64_t seed);
-std::vector<Quote> load(std::istream& in);
+// Reads CSV in blocks. The block size affects speed only, never the rows.
+std::vector<Quote> load(std::istream& in, std::size_t block_bytes = 1 << 20);
 } // namespace replay

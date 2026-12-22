@@ -5,7 +5,9 @@
 #include <limits>
 #include <sstream>
 #include <stdexcept>
+#include <streambuf>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -66,6 +68,71 @@ void test_feed() {
     rejects([&] { generate(generated, max_events + 1, 0); }, "count");
 }
 
+// Rows must not depend on where one read ends and the next begins.
+void test_read_blocks() {
+    std::ostringstream generated;
+    generate(generated, 300, 42);
+    const auto text = generated.str();
+    const auto read = [&](std::size_t block) {
+        std::istringstream in(text);
+        return load(in, block);
+    };
+    const auto rows = read(text.size() + 1); // everything in a single read
+    check(rows.size() == 300, "single read");
+    for (std::size_t block = 0; block <= 400; ++block) {
+        if (read(block) != rows) throw std::runtime_error("rows depend on block size");
+    }
+    ++checks;
+
+    // Larger than the default block. Checksum recorded with the getline loader.
+    std::stringstream large;
+    generate(large, 50'000, 42);
+    FakeTimer t;
+    check(play(load(large), {}, t).stats.checksum == 0x0f483bd977e2f414, "50,000-row checksum");
+}
+
+void test_row_limits() {
+    const auto read = [](const std::string& body) {
+        std::istringstream in(std::string(header) + '\n' + body);
+        return load(in);
+    };
+    // Leading zeros are valid, so they can pad a row to an exact length.
+    const std::string row = "1,0,1,1,2,3,4";
+    const auto padded = [&](std::size_t size) { return std::string(size - row.size(), '0') + row; };
+    check(read(padded(160)) == read(row), "160-byte row, no line ending");
+    check(read(padded(160) + "\r\n") == read(row), "160-byte row, CRLF");
+    for (std::size_t size : {161, 162, 163, 3'000'000}) {
+        rejects([&] { read(padded(size)); }, "line 2: row exceeds 160 bytes");
+        rejects([&] { read(padded(size) + "\r\n"); }, "line 2: row exceeds 160 bytes");
+    }
+
+    const auto big = read("1,18446744073709551615,4095,4294967294,4294967295,4294967295,1").front();
+    check(big == Quote{18446744073709551615u, 1, 4095, 4294967294, 4294967295, 4294967295, 1},
+          "largest values");
+    check(read("1,00000000000000000000007,1,00000000001,2,3,4").front().ts_ns == 7, "leading zeros");
+    rejects([&] { read("1,0,1,1,4294967296,3,4"); }, "line 2: invalid field or separator: ask_ticks");
+    rejects([&] { read("1,0,1,1,99999999999999999999999,3,4"); }, "ask_ticks");
+    for (const char* bad : {"", " 1", "+1", "-1", "1 ", "0x1", "1.0", "1;"}) {
+        rejects([&] { read("1,0,1," + std::string(bad) + ",2,3,4"); },
+                "line 2: invalid field or separator: bid_ticks");
+    }
+}
+
+// Serves some valid rows, then fails like a disk error.
+struct FailingBuffer : std::streambuf {
+    std::string text;
+    explicit FailingBuffer(std::string rows) : text(std::move(rows)) {
+        setg(text.data(), text.data(), text.data() + text.size());
+    }
+    int_type underflow() override { throw std::runtime_error("disk error"); }
+};
+
+void test_read_failure() {
+    FailingBuffer buffer(std::string(header) + "\n1,0,1,1,2,3,4\n2,0,1,1");
+    std::istream in(&buffer);
+    rejects([&] { load(in); }, "input read failed");
+}
+
 void test_ranks() {
     std::vector<ns> v;
     check(summarize(v).samples == 0, "no samples");
@@ -122,6 +189,9 @@ void test_replay() {
 int main() {
     try {
         test_feed();
+        test_read_blocks();
+        test_row_limits();
+        test_read_failure();
         test_ranks();
         test_replay();
         std::cout << checks << " unit checks passed\n";

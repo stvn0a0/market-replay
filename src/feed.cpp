@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cstring>
 #include <istream>
 #include <ostream>
 #include <random>
@@ -15,48 +16,101 @@ namespace {
     throw std::runtime_error("line " + std::to_string(line) + ": " + std::string(problem));
 }
 
+constexpr std::size_t max_row_bytes = 160; // excluding CR and LF
+
+// Splits a stream into rows without a library call per row. When a row straddles
+// two blocks, its first part moves to the front of the buffer and the next read
+// completes it.
+class RowReader {
+    std::istream& in_;
+    std::vector<char> buffer_;
+    std::size_t begin_ = 0, end_ = 0;
+
+public:
+    RowReader(std::istream& in, std::size_t block_bytes)
+        : in_(in), buffer_(std::max(block_bytes, max_row_bytes + 2)) {}
+
+    // Yields a row without its LF; it stays valid until the next call. An overlong
+    // row may come back cut short, but always long enough for load() to reject it.
+    bool next(std::string_view& row) {
+        std::size_t searched = 0;
+        while (true) {
+            const char* const first = buffer_.data() + begin_;
+            const std::size_t size = end_ - begin_;
+            if (const auto* lf = static_cast<const char*>(
+                    std::memchr(first + searched, '\n', size - searched))) {
+                row = {first, static_cast<std::size_t>(lf - first)};
+                begin_ += row.size() + 1;
+                return true;
+            }
+            if (in_.bad()) return false; // do not mistake a partial row for a real one
+            if (size > max_row_bytes + 1 || (!in_ && size)) {
+                row = {first, size};
+                begin_ = end_;
+                return true;
+            }
+            if (!in_) return false;
+            searched = size;
+            std::memmove(buffer_.data(), first, size);
+            in_.read(buffer_.data() + size, static_cast<std::streamsize>(buffer_.size() - size));
+            begin_ = 0;
+            end_ = size + static_cast<std::size_t>(in_.gcount());
+        }
+    }
+};
+
 // One limited, unquoted numeric dialect. Reject partially parsed fields, overflows,
 // and missing/extra commas instead of silently accepting a damaged capture.
-template<typename T>
-T field(std::string_view& rest, std::size_t line, std::string_view name, bool last = false) {
-    T number{};
-    const auto end = rest.data() + rest.size();
-    const auto [ptr, ec] = std::from_chars(rest.data(), end, number);
-    if (ec != std::errc{} || (last ? ptr != end : (ptr == end || *ptr != ','))) {
-        row_error(line, "invalid field or separator: " + std::string(name));
-    }
-    if (!last) rest.remove_prefix(static_cast<std::size_t>(ptr - rest.data()) + 1);
-    return number;
-}
-
 Quote parse(std::string_view row, std::size_t line) {
-    Quote q{};
-    q.seq = field<std::uint32_t>(row, line, "seq");
-    q.ts_ns = field<std::uint64_t>(row, line, "ts_ns");
-    q.symbol = field<std::uint32_t>(row, line, "symbol");
-    q.bid_ticks = field<std::uint32_t>(row, line, "bid_ticks");
-    q.ask_ticks = field<std::uint32_t>(row, line, "ask_ticks");
-    q.bid_size = field<std::uint32_t>(row, line, "bid_size");
-    q.ask_size = field<std::uint32_t>(row, line, "ask_size", true);
+    const char* next = row.data();
+    const char* const end = next + row.size();
+    const auto field = [&](auto& number, std::string_view name, bool last = false) {
+        const auto [ptr, ec] = std::from_chars(next, end, number);
+        if (ec != std::errc{} || (last ? ptr != end : (ptr == end || *ptr != ',')))
+            row_error(line, "invalid field or separator: " + std::string(name));
+        next = last ? ptr : ptr + 1;
+    };
+    Quote q;
+    field(q.seq, "seq");
+    field(q.ts_ns, "ts_ns");
+    field(q.symbol, "symbol");
+    field(q.bid_ticks, "bid_ticks");
+    field(q.ask_ticks, "ask_ticks");
+    field(q.bid_size, "bid_size");
+    field(q.ask_size, "ask_size", true);
     if (q.seq != line - 1) row_error(line, "expected sequence " + std::to_string(line - 1));
     if (q.symbol >= max_symbols) row_error(line, "symbol out of range");
     if (!q.bid_ticks || q.ask_ticks <= q.bid_ticks) row_error(line, "require 0 < bid < ask");
     if (!q.bid_size || !q.ask_size) row_error(line, "sizes must be positive");
     return q;
 }
+
+// A file's size bounds its row count, so one reservation avoids copying every row
+// each time the array grows. Reserved pages that are never written use no memory.
+// Pipes have no size; their array grows as needed.
+std::size_t most_rows(std::istream& in) {
+    const auto begin = in.tellg();
+    if (begin == std::istream::pos_type(-1)) return 0;
+    in.seekg(0, std::ios::end);
+    const auto bytes = in.tellg() - begin;
+    in.clear();
+    in.seekg(begin);
+    constexpr std::string_view shortest_row = "1,0,0,1,2,1,1\n";
+    return std::min<std::size_t>(max_events, static_cast<std::size_t>(std::max<std::streamoff>(bytes, 0))
+                                                 / shortest_row.size());
+}
 } // namespace
 
-std::vector<Quote> load(std::istream& in) {
+std::vector<Quote> load(std::istream& in, std::size_t block_bytes) {
     std::vector<Quote> quotes;
-    char buffer[162]; // at most 160 data bytes, optional CR and terminator
+    quotes.reserve(most_rows(in));
+    RowReader rows(in, block_bytes);
+    std::string_view row;
     std::size_t line = 0;
-    while (in.getline(buffer, sizeof buffer)) {
+    while (rows.next(row)) {
         ++line;
-        // gcount includes a consumed LF, but not the null terminator.
-        const auto size = static_cast<std::size_t>(in.gcount() - (in.eof() ? 0 : 1));
-        std::string_view row(buffer, size);
         if (row.ends_with('\r')) row.remove_suffix(1);
-        if (row.size() > 160) row_error(line, "row exceeds 160 bytes");
+        if (row.size() > max_row_bytes) row_error(line, "row exceeds 160 bytes");
         if (line == 1) {
             if (row != header) row_error(line, "unexpected header");
             continue;
@@ -69,7 +123,6 @@ std::vector<Quote> load(std::istream& in) {
         quotes.push_back(q);
     }
     if (in.bad()) throw std::runtime_error("input read failed");
-    if (!in.eof()) row_error(line + 1, "input failure or row exceeds 160 bytes");
     if (!line) row_error(1, "missing header");
     if (quotes.empty()) row_error(2, "no events");
     return quotes;

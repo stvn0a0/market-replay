@@ -1,13 +1,20 @@
 # Market Replay
 
-A single-threaded C++20 command-line tool that replays synthetic top-of-book quotes.
-Use it to answer two different questions: **How quickly can the handler process
-preloaded events?** And **how late does the process wake up when following the
-original event clock?**
+A single-threaded C++20 command-line tool that replays market data and measures how
+fast and how punctually it is handled. It has two parts:
+
+- **`replay book`** rebuilds the full order book of every stock from Nasdaq's
+  order-by-order feed, TotalView-ITCH 5.0.
+- **`replay run`** replays synthetic top-of-book quotes, to measure the replay itself.
+
+Both answer the same two questions: **How quickly can the handler process preloaded
+events?** And **how late does the process wake up when following the original event
+clock?**
 
 Every run reports the same data-dependent checks for the same input, so switching
 between throughput and paced modes should change the timings, not the result.
-No credentials, network connection, exchange data or trading logic.
+No credentials, network connection or trading logic, and no exchange data in this
+repository: a generator writes feeds in Nasdaq's format, and Nasdaq offers real ones.
 
 ## First run
 
@@ -49,7 +56,97 @@ Each successful `run` writes one JSON object. Invalid captures and argument
 errors return a nonzero exit code with a diagnostic on stderr. Use
 `./build/replay --help` for the complete invocation.
 
+## Order book
+
+```sh
+# A generated feed: 64 stocks, one million messages.
+./build/replay generate --format itch --events 1000000 > feed.itch
+./build/replay book --input feed.itch --symbol SYM07 --depth 3
+./build/replay book --input feed.itch
+```
+
+The first `book` command prints one stock's book. Prices are in dollars, best first:
+
+```text
+SYM07 at 09:31:29, after 1000065 messages
+  orders      shares          bid | ask                shares  orders
+       3        1357        55.67 | 55.68                 100       1
+      22       10582        55.66 | 55.70                2990       6
+       1         300        55.65 | 55.71                1300       3
+```
+
+The second writes a JSON report with message counts, speed and a checksum, and takes the
+same timing options as `run`.
+
+### Real Nasdaq data
+
+Nasdaq publishes [sample days](https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/) of several
+gigabytes each. The first 200 MB of one covers the hours before the market opens:
+
+```sh
+curl -r 0-209715199 -o day.gz "https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/S112825-v50.txt.gz"
+gzip -dc day.gz > day.itch   # "unexpected end of file" is expected: the download is partial
+./build/replay book --input day.itch --until 09:00:00 --symbol NVDA
+```
+
+`--until` stops at a time of day. A partial file needs it because it ends in the middle
+of a message, and a full day because at most 4 GiB of unpacked messages are loaded.
+
+### How it works
+
+- **Decoding** reads fields [in place](src/itch.hpp) from the loaded bytes, following
+  [Nasdaq's specification](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/NQTVITCHspecification.pdf).
+  Adds, executions, cancels, deletes and replaces change the book. Everything else, such
+  as trades against hidden orders, is timed but leaves the book alone.
+- **Orders** live in [one flat hash table](src/order_book.hpp) keyed by order number.
+  Loading counts adds minus deletes, which is an upper bound on live orders, so the table
+  is sized once and never pauses to grow. Deleting closes the gap instead of leaving a
+  marker, because almost every order is eventually deleted.
+- **Prices** are one sorted array per side of each stock, best price last, with a binary
+  search. Scanning from the best price looked just as good on data from before the open,
+  where 93% of scans ended within four steps. With the open included, 5% ran past 256
+  steps; the binary search cut the time per message by about a quarter and p99 from
+  1,386 to 487 ns.
+- **Impossible input stops the run** with the message number: an unknown or repeated order
+  number, more shares removed than an order has, time running backwards, a wrong length.
+
+### Is it right?
+
+- A deliberately simple [second book](src/simple_book.hpp), built on `std::map` and
+  `std::unordered_map`, has to match the fast one: full depth after every message of a
+  generated feed, and through 200,000 random calls, many of them impossible.
+- Both report the same `checksum`. It covers the best price level after every change and
+  every level left at the end.
+- On real data up to 09:31, 290,993 of 290,995 executions were at the best price in this
+  book, as they should be. The other two came at 09:30:00, at the price of the opening
+  auction. After each of 29.3 million changes, no bid was at or above an ask while the
+  stock was trading, only while it was halted, paused or quote-only.
+
+### How fast is it?
+
+| Feed | Book | Per message | Messages/s | p50 (ns) | p99 (ns) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Real | fast | 127 ns | 7.9M | 117 | 487 |
+| Real | simple | 318 ns | 3.1M | 173 | 1928 |
+| Generated | fast | 55 ns | 18.3M | 64 | 191 |
+| Generated | simple | 153 ns | 6.5M | 149 | 467 |
+
+[Measured](bench/book-sample.json) with [bench/book.py](bench/book.py) on the machine
+described under [Benchmark](#benchmark). "Per message" is the median of 7 runs without
+sampling. The percentiles come from a separate run that times every message, and include
+about 20 ns for reading the clock. The real feed is Nasdaq's sample for November 28, 2025
+up to 09:31:00: 31.4 million messages, 12,076 stocks and up to 3,867,434 live orders.
+
+The fast book is 2.5 times as fast as the simple one on real data and 2.8 times on the
+generated feed. Real data has far more stocks and live orders, so less of the book fits in
+the CPU's fastest caches. The times cover decoding and updating the book, not the network or the disk.
+
+Not included: matching orders, an order's place in the queue at its price, and live feeds.
+
 ## What the numbers mean
+
+These fields are from `run`. `book` reports `messages` and `messages_per_second` instead
+of `events`, and its `checksum` is described above.
 
 | JSON field | Measurement |
 | --- | --- |
@@ -68,7 +165,7 @@ units do not imply nanosecond accuracy. Instrumentation, including clock reads
 and storing samples, can materially change the measured throughput. Periodic
 sampling can miss patterned stalls.
 
-## Replay design
+## Quote replay design
 
 1. Load and validate the entire [CSV](src/feed.cpp) or [binary](src/capture.cpp)
    capture into a contiguous array of integer quotes. Both formats go through the
@@ -122,6 +219,7 @@ seq,ts_ns,symbol,bid_ticks,ask_ticks,bid_size,ask_size
 
 ```sh
 make -s benchmark
+make -s benchmark-book
 # Or choose the workload and save machine-readable results:
 python3 bench/run.py ./build/replay --events 1000000 --trials 7 > my-run.json
 ```
@@ -178,8 +276,8 @@ second run. At 10×, waits can look shorter because more targets are already due
   bytes per stored timing. Timed processing is O(events); each exact
   percentile summary adds O(samples log samples) after the run.
 - This is a local synthetic benchmark, not exchange-to-application latency,
-  a real-time guarantee, a live feed parser or a full depth book. The short
-  hot-loop runs and shared host make absolute rates noisy.
+  a real-time guarantee or a live feed parser. The short hot-loop runs and shared
+  host make absolute rates noisy.
 - [GitHub Actions](.github/workflows/ci.yml) runs the tests with GCC and Clang on
   Linux, Clang on macOS, and `make sanitize` (AddressSanitizer with leak checking, and
   UndefinedBehaviorSanitizer). Native Windows is not a target; use WSL.

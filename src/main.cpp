@@ -1,6 +1,11 @@
+#include "book_replay.hpp"
+#include "book_text.hpp"
 #include "capture.hpp"
 #include "feed.hpp"
+#include "itch.hpp"
+#include "order_book.hpp"
 #include "replay.hpp"
+#include "simple_book.hpp"
 
 #include <charconv>
 #include <filesystem>
@@ -15,19 +20,26 @@
 namespace {
 using namespace std::string_view_literals;
 constexpr auto usage = R"(Usage:
-  replay generate --events N [--seed S] > quotes.csv
+  replay generate --events N [--seed S] [--format csv|itch] > FILE
   replay convert --input FILE --output FILE
-  replay run --input FILE [--mode fast|paced] [--speed X]
-             [--wait sleep|hybrid] [--sample-every N]
+  replay run --input FILE [TIMING]
+  replay book --input FILE [--until HH:MM:SS] [--engine fast|simple] [TIMING]
+  replay book --input FILE [--until HH:MM:SS] --symbol NAME [--depth N]
+TIMING: [--mode fast|paced] [--speed X] [--wait sleep|hybrid] [--sample-every N]
 
-generate writes synthetic quotes to stdout. N: 1..5000000. Seed defaults to 42.
-convert validates a capture and saves it in a binary format that loads faster.
-run validates and preloads a capture, then writes one JSON report.
-Both read CSV or binary, and accept - for stdin.
-Fast is the default. Paced speed: 0.001..1000, up to 3 decimals, default 1.
+generate writes synthetic quotes (csv, the default) or order messages (itch) to
+stdout. N: 1..5000000. Seed defaults to 42.
+convert validates quotes and saves them in a binary format that loads faster.
+run replays quotes, from CSV or binary, and writes one JSON report.
+book rebuilds the full order book of every stock from an unpacked Nasdaq
+TotalView-ITCH 5.0 file. It writes one JSON report or, with --symbol, that stock's
+best N price levels (default 10). --until stops after that time of day.
+Every --input accepts - for stdin.
+
+Fast is the default mode. Paced speed: 0.001..1000, up to 3 decimals, default 1.
 Paced wait: sleep (default), or hybrid, which releases events closer to their time
 by polling the clock for the last 200 us and so keeps a CPU core busy.
-Sampling: 0 disables service timing (default); N > 0 times rows 1, 1+N, ...
+Sampling: 0 disables service timing (default); N > 0 times events 1, 1+N, ...
 )"sv;
 
 using Flags = std::map<std::string_view, std::string_view>;
@@ -92,30 +104,60 @@ void print_summary(const replay::Summary& s) {
               << R"(,"max":)" << s.max << '}';
 }
 
-void report(const replay::Result& r, replay::Options options, std::string_view wait,
-            replay::ns load_ns) {
-    const auto& stats = r.stats;
+struct Pace {
+    replay::Options options;
+    std::string_view wait = "sleep";
+
+    replay::SteadyTimer timer() const {
+        return replay::SteadyTimer(wait == "hybrid" ? replay::hybrid_spin_ns : 0);
+    }
+};
+
+Pace parse_pace(Flags& flags) {
+    Pace pace;
+    const auto mode = take(flags, "--mode", "fast");
+    if (mode != "fast" && mode != "paced") throw std::invalid_argument("mode must be fast or paced");
+    pace.options.paced = mode == "paced";
+    if (pace.options.paced) {
+        pace.options.speed_milli = parse_speed(take(flags, "--speed", "1"));
+        pace.wait = take(flags, "--wait", pace.wait);
+        if (pace.wait != "sleep" && pace.wait != "hybrid")
+            throw std::invalid_argument("wait must be sleep or hybrid");
+    }
+    pace.options.sample_every = number<std::uint32_t>(take(flags, "--sample-every", "0"), "--sample-every");
+    return pace;
+}
+
+// The parts of a report that quotes and order messages share. `unit` names the events.
+void print_pace(const Pace& pace) {
+    const auto& options = pace.options;
     std::cout << R"({"mode":")" << (options.paced ? "paced" : "fast") << '"'
               << R"(,"speed_milli":)" << (options.paced ? options.speed_milli : 0)
-              << R"(,"wait":)" << (options.paced ? '"' + std::string(wait) + '"' : "null")
-              << R"(,"sample_every":)" << options.sample_every
-              << R"(,"events":)" << r.events << R"(,"load_ns":)" << load_ns
-              << R"(,"elapsed_ns":)" << r.elapsed_ns << R"(,"events_per_second":)";
-    if (r.elapsed_ns)
+              << R"(,"wait":)" << (options.paced ? '"' + std::string(pace.wait) + '"' : "null")
+              << R"(,"sample_every":)" << options.sample_every;
+}
+
+void print_rate(const replay::Timing& timing, replay::ns load_ns, std::string_view unit, std::uint64_t checksum) {
+    std::cout << ",\"" << unit << "\":" << timing.events << R"(,"load_ns":)" << load_ns
+              << R"(,"elapsed_ns":)" << timing.elapsed_ns << ",\"" << unit << "_per_second\":";
+    if (timing.elapsed_ns)
         std::cout << std::fixed << std::setprecision(2)
-                  << (static_cast<double>(r.events) * 1e9 / static_cast<double>(r.elapsed_ns));
+                  << (static_cast<double>(timing.events) * 1e9 / static_cast<double>(timing.elapsed_ns));
     else
         std::cout << "null"; // a sub-tick run cannot support a rate estimate
     std::cout << R"(,"checksum":")" << std::hex << std::setfill('0') << std::setw(16)
-              << stats.checksum << std::dec << '"'
-              << R"(,"symbols":)" << stats.symbols << R"(,"bid_changes":)" << stats.bid_changes
-              << R"(,"max_spread_ticks":)" << stats.max_spread_ticks
-              << R"(,"final_displayed_size":)" << stats.final_displayed_size
-              << R"(,"service_ns":)";
-    print_summary(r.service_ns);
+              << checksum << std::dec << '"';
+}
+
+void print_times(const replay::Timing& timing) {
+    std::cout << R"(,"service_ns":)";
+    print_summary(timing.service_ns);
     std::cout << R"(,"dispatch_lag_ns":)";
-    print_summary(r.dispatch_lag_ns);
+    print_summary(timing.dispatch_lag_ns);
     std::cout << "}\n";
+}
+
+void finish_output() {
     if (!std::cout.flush()) throw std::runtime_error("report output failed");
 }
 
@@ -145,27 +187,77 @@ void convert(Flags& flags) {
 
 void run(Flags& flags) {
     const std::string path(take(flags, "--input"));
-    const auto mode = take(flags, "--mode", "fast");
-    if (mode != "fast" && mode != "paced") throw std::invalid_argument("mode must be fast or paced");
-    replay::Options options;
-    options.paced = mode == "paced";
-    std::string_view wait = "sleep";
-    if (options.paced) {
-        options.speed_milli = parse_speed(take(flags, "--speed", "1"));
-        wait = take(flags, "--wait", wait);
-        if (wait != "sleep" && wait != "hybrid")
-            throw std::invalid_argument("wait must be sleep or hybrid");
-    }
-    options.sample_every = number<std::uint32_t>(take(flags, "--sample-every", "0"), "--sample-every");
+    const auto pace = parse_pace(flags);
     require_empty(flags);
 
     std::ifstream file;
     auto& input = open_input(file, path);
-    replay::SteadyTimer timer(wait == "hybrid" ? replay::hybrid_spin_ns : 0);
+    auto timer = pace.timer();
     const auto data = replay::load_any(input);
     const auto load_ns = timer.now();
-    const auto result = replay::play(data, options, timer);
-    report(result, options, wait, load_ns);
+    const auto result = replay::play(data, pace.options, timer);
+
+    const auto& stats = result.stats;
+    print_pace(pace);
+    print_rate(result, load_ns, "events", stats.checksum);
+    std::cout << R"(,"symbols":)" << stats.symbols << R"(,"bid_changes":)" << stats.bid_changes
+              << R"(,"max_spread_ticks":)" << stats.max_spread_ticks
+              << R"(,"final_displayed_size":)" << stats.final_displayed_size;
+    print_times(result);
+    finish_output();
+}
+
+replay::ItchCapture load_feed(const std::string& path, std::uint64_t until) {
+    std::ifstream file;
+    return replay::load_itch(open_input(file, path), until);
+}
+
+void show_depth(const replay::ItchCapture& feed, const std::string& symbol, std::size_t rows) {
+    const auto stock = feed.locates.find(symbol);
+    if (stock == feed.locates.end()) throw std::runtime_error("no stock named " + symbol + " in this feed");
+    replay::BookReplay<replay::OrderBook> replay(feed.most_live_orders);
+    for (const auto message : feed) replay.apply(message);
+    std::cout << symbol << " at " << replay::clock_text(feed.last_ts) << ", after " << feed.messages << " messages\n";
+    replay::print_depth(std::cout, replay.book().depth(stock->second, replay::Side::buy),
+                        replay.book().depth(stock->second, replay::Side::sell), rows);
+    finish_output();
+}
+
+void book(Flags& flags) {
+    const std::string path(take(flags, "--input"));
+    auto until = replay::no_time_limit;
+    if (flags.contains("--until")) until = replay::parse_clock(take(flags, "--until"));
+    if (flags.contains("--symbol")) {
+        const std::string symbol(take(flags, "--symbol"));
+        const auto rows = number<std::uint32_t>(take(flags, "--depth", "10"), "--depth");
+        if (!rows) throw std::invalid_argument("--depth must be at least 1");
+        require_empty(flags);
+        show_depth(load_feed(path, until), symbol, rows);
+        return;
+    }
+    const auto engine = take(flags, "--engine", "fast");
+    if (engine != "fast" && engine != "simple") throw std::invalid_argument("engine must be fast or simple");
+    const auto pace = parse_pace(flags);
+    require_empty(flags);
+
+    auto timer = pace.timer();
+    const auto feed = load_feed(path, until);
+    const auto load_ns = timer.now();
+    const auto result = engine == "fast" ? replay::play_book<replay::OrderBook>(feed, pace.options, timer)
+                                         : replay::play_book<replay::SimpleBook>(feed, pace.options, timer);
+
+    const auto& stats = result.stats;
+    print_pace(pace);
+    std::cout << R"(,"engine":")" << engine << '"';
+    print_rate(result, load_ns, "messages", stats.checksum);
+    std::cout << R"(,"stocks":)" << feed.locates.size() << R"(,"adds":)" << stats.adds
+              << R"(,"executions":)" << stats.executions << R"(,"cancels":)" << stats.cancels
+              << R"(,"deletes":)" << stats.deletes << R"(,"replaces":)" << stats.replaces
+              << R"(,"executed_shares":)" << stats.executed_shares
+              << R"(,"live_orders":)" << stats.live_orders
+              << R"(,"peak_live_orders":)" << stats.peak_live_orders;
+    print_times(result);
+    finish_output();
 }
 } // namespace
 
@@ -183,12 +275,17 @@ int main(int argc, char* argv[]) {
         if (command == "generate") {
             const auto count = number<std::uint32_t>(take(flags, "--events"), "--events");
             const auto seed = number<std::uint64_t>(take(flags, "--seed", "42"), "--seed");
+            const auto format = take(flags, "--format", "csv");
+            if (format != "csv" && format != "itch") throw std::invalid_argument("format must be csv or itch");
             require_empty(flags);
-            replay::generate(std::cout, count, seed);
+            if (format == "itch") replay::generate_itch(std::cout, count, seed);
+            else replay::generate(std::cout, count, seed);
         } else if (command == "convert") {
             convert(flags);
         } else if (command == "run") {
             run(flags);
+        } else if (command == "book") {
+            book(flags);
         } else {
             throw std::invalid_argument("unknown command");
         }

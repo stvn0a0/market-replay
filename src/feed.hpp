@@ -27,15 +27,18 @@ struct Quote {
     bool operator==(const Quote&) const = default;
 };
 
-// Order-sensitive, non-cryptographic fingerprint over every field of every event.
+// Order-sensitive, non-cryptographic fingerprint. For quotes it covers every field.
 inline constexpr std::uint64_t checksum_seed = 0x6a09e667f3bcc909ULL;
+constexpr std::uint64_t mix(std::uint64_t checksum, std::uint64_t a, std::uint64_t b) {
+    return std::rotl(checksum ^ a, 23) * 0x9e3779b185ebca87ULL + b;
+}
+constexpr std::uint64_t pair(std::uint32_t high, std::uint32_t low) {
+    return (static_cast<std::uint64_t>(high) << 32) | low;
+}
 constexpr std::uint64_t mix(std::uint64_t checksum, const Quote& q) {
-    const auto pair = [](std::uint32_t high, std::uint32_t low) {
-        return (static_cast<std::uint64_t>(high) << 32) | low;
-    };
     const auto a = q.ts_ns ^ std::rotl(pair(q.seq, q.symbol), 13);
     const auto b = pair(q.bid_ticks, q.ask_ticks) ^ std::rotl(pair(q.bid_size, q.ask_size), 29);
-    return std::rotl(checksum ^ a, 23) * 0x9e3779b185ebca87ULL + b;
+    return mix(checksum, a, b);
 }
 
 // Throws "<unit> <position>: <problem>", e.g. "line 3: symbol out of range".

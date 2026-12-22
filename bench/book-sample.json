@@ -1,0 +1,116 @@
+{
+  "os": "Linux",
+  "arch": "x86_64",
+  "generated": {
+    "until": null,
+    "trials": 7,
+    "messages": 1000065,
+    "checksum": "24a915fd56f29f0a",
+    "stocks": 64,
+    "adds": 435954,
+    "executions": 55586,
+    "cancels": 27565,
+    "deletes": 387596,
+    "replaces": 83343,
+    "executed_shares": 13133701,
+    "live_orders": 19392,
+    "peak_live_orders": 19668,
+    "median_load_ns": 23870239,
+    "median_ns_per_message": {
+      "fast": 54.7,
+      "simple": 152.8
+    },
+    "ns_per_message": {
+      "fast": [
+        61.2,
+        69.7,
+        53.1,
+        54.7,
+        53.7,
+        54.6,
+        61.2
+      ],
+      "simple": [
+        161.2,
+        147.5,
+        142.7,
+        140.9,
+        152.8,
+        153.7,
+        175.1
+      ]
+    },
+    "service_ns": {
+      "fast": {
+        "samples": 1000065,
+        "p50": 64,
+        "p95": 127,
+        "p99": 191,
+        "max": 487097
+      },
+      "simple": {
+        "samples": 1000065,
+        "p50": 149,
+        "p95": 308,
+        "p99": 467,
+        "max": 1973776
+      }
+    }
+  },
+  "real": {
+    "until": "09:31:00",
+    "trials": 7,
+    "messages": 31431456,
+    "checksum": "6a408c835122105a",
+    "stocks": 12076,
+    "adds": 15146990,
+    "executions": 290995,
+    "cancels": 982271,
+    "deletes": 11168963,
+    "replaces": 1682976,
+    "executed_shares": 43637806,
+    "live_orders": 3789195,
+    "peak_live_orders": 3867434,
+    "median_load_ns": 915996579,
+    "median_ns_per_message": {
+      "fast": 127.3,
+      "simple": 318.0
+    },
+    "ns_per_message": {
+      "fast": [
+        152.8,
+        112.8,
+        135.3,
+        114.6,
+        132.4,
+        127.3,
+        120.4
+      ],
+      "simple": [
+        340.0,
+        306.0,
+        313.7,
+        328.4,
+        266.2,
+        332.6,
+        318.0
+      ]
+    },
+    "service_ns": {
+      "fast": {
+        "samples": 31431456,
+        "p50": 117,
+        "p95": 307,
+        "p99": 487,
+        "max": 2571216
+      },
+      "simple": {
+        "samples": 31431456,
+        "p50": 173,
+        "p95": 1073,
+        "p99": 1928,
+        "max": 10112514
+      }
+    }
+  }
+}

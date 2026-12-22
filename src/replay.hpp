@@ -71,11 +71,14 @@ public:
     }
 };
 
-struct Result {
+struct Timing {
     std::size_t events{};
     ns elapsed_ns{};
-    Stats stats{};
     Summary service_ns{}, dispatch_lag_ns{};
+};
+
+struct Result : Timing {
+    Stats stats{};
 };
 
 // Returns the first clock reading at or after the deadline, never an earlier one.
@@ -125,52 +128,62 @@ inline void validate_schedule(ns span_ns, std::uint32_t speed_milli) {
         throw std::invalid_argument("paced duration exceeds one hour; increase --speed");
 }
 
-// Keep the throughput path free of per-row clock calls and sample branches.
-// The other instantiations use the same handler. Timer can be a fake in tests.
-template<bool Paced, bool Sample, class Timer>
-Result replay_loop(std::span<const Quote> data, Options options, Timer& timer) {
-    QuoteCache cache;
-    std::vector<ns> service, lag;
-    if constexpr (Paced) lag.reserve(data.size());
-    if constexpr (Sample) service.reserve(1 + (data.size() - 1) / options.sample_every);
+inline ns timestamp(const Quote& q) { return q.ts_ns; }
 
-    const auto base = data.front().ts_ns;
-    std::size_t next_sample = 0;
+// Keep the throughput path free of per-event clock calls and sample branches.
+// The other instantiations use the same handler. Timer can be a fake in tests.
+template<bool Paced, bool Sample, class Events, class Handler, class Timer>
+Timing replay_loop(const Events& events, std::size_t count, ns base, Handler& handler,
+                   Options options, Timer& timer) {
+    std::vector<ns> service, lag;
+    if constexpr (Paced) lag.reserve(count);
+    if constexpr (Sample) service.reserve(1 + (count - 1) / options.sample_every);
+
+    std::uint32_t until_sample = 0;
     const auto start = timer.now();
-    for (std::size_t i = 0; i < data.size(); ++i) {
-        const auto& q = data[i];
+    for (auto&& event : events) {
         if constexpr (Paced) {
-            const auto target = start + (q.ts_ns - base) * 1000 / options.speed_milli;
+            const auto target = start + (timestamp(event) - base) * 1000 / options.speed_milli;
             const auto dispatch = timer.wait_until(target);
             lag.push_back(dispatch - target);
         }
         if constexpr (Sample) {
-            if (i == next_sample) {
+            if (!until_sample--) {
+                until_sample = options.sample_every - 1;
                 const auto before = timer.now();
                 std::atomic_signal_fence(std::memory_order_seq_cst);
-                cache.apply(q);
+                handler.apply(event);
                 std::atomic_signal_fence(std::memory_order_seq_cst);
                 service.push_back(timer.now() - before);
-                next_sample += options.sample_every;
                 continue;
             }
         }
-        cache.apply(q);
+        handler.apply(event);
     }
     const auto end = timer.now();
-    return {data.size(), end - start, cache.finish(), summarize(service), summarize(lag)};
+    return {count, end - start, summarize(service), summarize(lag)};
 }
 
-// Contract: data came from load(), i.e. bounded, ordered and fully validated.
+// Contract: the events were loaded by this program, so they are bounded and in time
+// order, and there is at least one.
+template<class Events, class Handler, class Timer>
+Timing replay_events(const Events& events, std::size_t count, ns first_ts, ns last_ts,
+                     Handler& handler, Options options, Timer& timer) {
+    if (options.paced) {
+        validate_schedule(last_ts - first_ts, options.speed_milli);
+        if (options.sample_every) return replay_loop<true, true>(events, count, first_ts, handler, options, timer);
+        return replay_loop<true, false>(events, count, first_ts, handler, options, timer);
+    }
+    if (options.sample_every) return replay_loop<false, true>(events, count, first_ts, handler, options, timer);
+    return replay_loop<false, false>(events, count, first_ts, handler, options, timer);
+}
+
 template<class Timer>
 Result play(std::span<const Quote> data, Options options, Timer& timer) {
     if (data.empty()) throw std::invalid_argument("no events");
-    if (options.paced) {
-        validate_schedule(data.back().ts_ns - data.front().ts_ns, options.speed_milli);
-        if (options.sample_every) return replay_loop<true, true>(data, options, timer);
-        return replay_loop<true, false>(data, options, timer);
-    }
-    if (options.sample_every) return replay_loop<false, true>(data, options, timer);
-    return replay_loop<false, false>(data, options, timer);
+    QuoteCache cache;
+    const auto timing = replay_events(data, data.size(), data.front().ts_ns, data.back().ts_ns,
+                                      cache, options, timer);
+    return {timing, cache.finish()};
 }
 } // namespace replay

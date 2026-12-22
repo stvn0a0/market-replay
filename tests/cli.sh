@@ -101,6 +101,50 @@ reject "convert to a missing folder" convert --input "$tmp/a.csv" --output "$tmp
 head -c 100 "$tmp/a.bin" >"$tmp/cut.bin"
 reject "truncated binary" run --input "$tmp/cut.bin"
 
+# Order book. Both books, every mode and a pipe must give the same result.
+"$replay" generate --format itch --events 5000 --seed 42 >"$tmp/a.itch"
+"$replay" generate --format itch --events 5000 --seed 42 >"$tmp/b.itch"
+cmp -s "$tmp/a.itch" "$tmp/b.itch" || fail "same seed gave different ITCH feeds"
+"$replay" generate --format csv --events 5 --seed 42 | cmp -s - "$tmp/a.csv" || fail "csv is not the default format"
+book_report() {
+    "$replay" book "$@" >"$tmp/report" || fail "book $*"
+    tr -d '[:space:]' <"$tmp/report" >"$tmp/json"
+    expect '^\{.*\}$'
+    expect '"messages":5065[,}]'
+    expect '"messages_per_second":[0-9]+([.][0-9]+)?[,}]'
+    expect '"peak_live_orders":[1-9][0-9]*[,}]'
+    [ -z "${expected_book:-}" ] || [ "$(checksum)" = "$expected_book" ] || fail "book $* changed checksum"
+}
+book_report --input "$tmp/a.itch"
+expected_book=$(checksum)
+expect '"mode":"fast"'
+expect '"engine":"fast"'
+expect '"stocks":64[,}]'
+expect '"service_ns":null[,}]'
+book_report --input "$tmp/a.itch" --engine simple
+expect '"engine":"simple"'
+book_report --input - --sample-every 5 <"$tmp/a.itch"
+histogram service_ns 1013
+book_report --input "$tmp/a.itch" --mode paced --speed 10 --wait hybrid
+expect '"wait":"hybrid"'
+histogram dispatch_lag_ns 5065
+"$replay" book --input "$tmp/a.itch" --symbol SYM07 --depth 3 >"$tmp/out" || fail "depth table"
+head -n 1 "$tmp/out" | grep -Eq '^SYM07 at 09:30:00, after 5065 messages$' || fail "depth table title"
+[ "$(wc -l <"$tmp/out" | tr -d ' ')" -eq 5 ] || fail "title, header and three levels"
+"$replay" book --input "$tmp/a.itch" --until 09:30:00 >"$tmp/report" || fail "until"
+grep -Eq '"messages":(6[5-9]|7[0-9]),' "$tmp/report" || fail "until ignored"
+reject "unknown stock" book --input "$tmp/a.itch" --symbol NOPE
+reject "until before the feed" book --input "$tmp/a.itch" --until 09:29:59
+reject "bad time" book --input "$tmp/a.itch" --until 9:30
+reject "unknown engine" book --input "$tmp/a.itch" --engine other
+reject "depth without symbol" book --input "$tmp/a.itch" --depth 3
+reject "zero depth" book --input "$tmp/a.itch" --symbol SYM07 --depth 0
+reject "timing with a table" book --input "$tmp/a.itch" --symbol SYM07 --mode paced
+reject "unknown format" generate --format fix --events 5
+head -c 9000 "$tmp/a.itch" >"$tmp/cut.itch"
+reject "cut-off feed" book --input "$tmp/cut.itch"
+reject "CSV as a feed" book --input "$tmp/a.csv"
+
 # Accept equal timestamps and the upper uint32/symbol boundaries.
 first=1,7,4095,1,4294967295,4294967295,1
 printf '%s\n' "$header" "$first" '2,7,0,1,2,1,1' >"$tmp/ties.csv"

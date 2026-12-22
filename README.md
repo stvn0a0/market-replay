@@ -8,13 +8,16 @@ fast and how punctually it is handled. It has two parts:
   order is to be filled, depending on its place in line.
 - **`replay run`** replays synthetic top-of-book quotes, to measure the replay itself.
 
-Highlights, each measured and explained below:
+Highlights, measured on a Ryzen 7 7800X3D desktop under WSL2 and explained below:
 
-- 31.4 million real Nasdaq messages across 12,076 stocks, at 127 ns per message. Tracking
-  places in line was added after that measurement and costs about 5–10%.
-- 2.5 times as fast on real data as a simple book built on standard maps, which also serves
-  as the correctness check: on a generated feed, both have to agree after every message.
-- Binary captures load one million quotes in 9.7 ms, down from 111.8 ms for the first CSV loader.
+- 31.4 million real Nasdaq messages across 12,076 stocks (one day's feed up to 09:31), at
+  127 ns per message with the file already in memory. Places in line were added after that
+  measurement; in runs on a busy PC, the current version took roughly 20–50% longer.
+- 2.5 times as fast on the same data as a simple book built on standard maps, also measured
+  before places in line. The simple book doubles as the correctness check: on a generated
+  feed, both have to agree after every message.
+- Binary captures load one million quotes in 9.7 ms. The current CSV loader takes 64.2 ms,
+  and the first one took 111.8 ms.
 
 Both parts answer the same two questions: **How quickly can the handler process preloaded
 events?** And **how late does the process wake up when following the original event
@@ -50,7 +53,7 @@ Two events share a timestamp; row order breaks the tie.
 # Measure service time separately, sampling rows 1, 101, 201, ...
 ./build/replay run --input quotes.csv --sample-every 100
 
-# Validate once and save a binary capture that loads about ten times faster.
+# Validate once and save a binary capture that loads more than six times faster.
 ./build/replay convert --input quotes.csv --output quotes.bin
 ./build/replay run --input quotes.bin
 
@@ -126,6 +129,12 @@ gzip -dc day.gz > day.itch   # "unexpected end of file" is expected: the downloa
 `--until` stops at a time of day. A partial file needs it because it ends in the middle
 of a message, and a full day because at most 4 GiB of unpacked messages are loaded.
 
+The speed table below needs the first 500 MB (`-r 0-524287999`), which reaches 09:35:
+
+```sh
+python3 bench/book.py ./build/replay --feed day.itch --until 09:31:00
+```
+
 ### How it works
 
 - **Decoding** reads fields [in place](src/itch.hpp) from the loaded bytes, following
@@ -142,10 +151,11 @@ of a message, and a full day because at most 4 GiB of unpacked messages are load
   steps; the binary search cut the time per message by about a quarter and p99 from
   1,386 to 487 ns.
 - **Places in line** go by order number, lowest first. The orders at a price form a linked
-  list in the order they were added, and their numbers are compared only when somebody
-  asks. That way adding or removing an order takes the same few steps however long the line
-  is. Keeping every line sorted was slower on real data. If no order in a line showed up
-  out of turn, the first one is known without a search.
+  list in the order they were added, and a place is worked out only when somebody asks.
+  That way adding or removing an order takes the same few steps however long the line is.
+  Keeping every line sorted was slower on real data. A new order is compared only with the
+  last one at its price, so if none showed up out of turn, the first in line is known
+  without a search.
 - **Impossible input stops the run** with the message number: an unknown or repeated order
   number, more shares removed than an order has, time running backwards, a wrong length.
 
@@ -159,10 +169,12 @@ of a message, and a full day because at most 4 GiB of unpacked messages are load
 - On real data up to 09:31, 290,993 of 290,995 executions were at the best price in this
   book, as they should be. The other two came at 09:30:00, at the price of the opening
   auction. After each of 29.3 million changes, no bid was at or above an ask while the
-  stock was trading, only while it was halted, paused or quote-only.
+  stock was trading, only while it was halted, paused or quote-only. Both checks were
+  one-off programs that are not in this repository.
 - In the same data, all 288,368 executions at the displayed price hit the order that
   this book has first in line. The other 2,627 (message type C) traded at another price
-  than the one displayed, so their place in that line does not apply.
+  than the one displayed, so their place in that line does not apply. The JSON report
+  prints both counts.
 
 That last check caught a wrong assumption. At first, new orders went to the back of the
 line in the order they appeared. That matched every execution before 9:30 and missed about
@@ -185,13 +197,17 @@ described under [Benchmark](#benchmark). "Per message" is the median of 7 runs w
 sampling. The percentiles come from a separate run that times every message, and include
 about 20 ns for reading the clock. The real feed is Nasdaq's sample for November 28, 2025
 up to 09:31:00: 31.4 million messages, 12,076 stocks and up to 3,867,434 live orders.
+That is the day after Thanksgiving, when Nasdaq closes early, so it is not a typical full day.
 
-This table was measured before the books tracked places in line. In alternating runs on the
-real feed, that made the fast book about 5–10% slower.
+This table was measured before the books tracked places in line, so the checksums in
+[its data](bench/book-sample.json) differ from what the program reports now. In alternating
+runs on the real feed, on a busy PC, the current fast book took roughly 20–50% longer per
+message. The full benchmark has not been repeated since.
 
-The fast book is 2.5 times as fast as the simple one on real data and 2.8 times on the
-generated feed. Real data has far more stocks and live orders, so less of the book fits in
-the CPU's fastest caches. The times cover decoding and updating the book, not the network or the disk.
+In this table, the fast book is 2.5 times as fast as the simple one on real data and 2.8
+times on the generated feed. Real data has far more stocks and live orders, so less of the
+book fits in the CPU's fastest caches. The times cover decoding and updating the book, not
+the network or the disk.
 
 Not included: matching orders, hidden orders, and live feeds.
 
@@ -324,8 +340,8 @@ GCC 13.3, `-O3 -DNDEBUG`, one replay thread, no CPU pinning. The
 trial on the same files. Results vary with machine and load.
 
 "Before" is the [first version](bench/before.json) (commit `2693682`, using its own
-driver). "After" is [this version](bench/sample.json). Each value is the median of 15
-trials; for lag, the median of the 15 percentiles.
+driver). "After" is commit `c3fd19a` ([results](bench/sample.json)), before the order book was
+added. Each value is the median of 15 trials; for lag, the median of the 15 percentiles.
 
 | Loading 1,000,000 events, seed 42 | Before | After |
 | --- | ---: | ---: |
@@ -339,12 +355,15 @@ trials; for lag, the median of the 15 percentiles.
 | 10× speed | sleep | 45.3 μs | 89.2 μs | 182.7 μs |
 | 10× speed | hybrid | **0.012 μs** | 6.6 μs | 61.2 μs |
 
-The replay loop itself did not change: median 197M events/s, and with every handler
-timed, service p50 / p95 / p99 of 22 / 32 / 33 ns including clock overhead. The
-million-row fingerprint was `3fd1fa072471f14b` in every run, before and after, from
-CSV and from binary.
+The full-speed replay loop did not change. Its medians, 212M events/s before and 197M
+after, differ by less than the spread between trials. With every handler timed, service
+p50 / p95 / p99 was 22 / 32 / 33 ns including clock overhead. The million-row fingerprint
+was `3fd1fa072471f14b` in every run, before and after, from CSV and from binary.
 
 **What the measurements showed**
+
+The tables above come from the files in [bench](bench). The other numbers below come from
+experiments and earlier runs during development, which are not in this repository.
 
 - **Reading lines was not the slow part of loading.** Replacing `getline` with block
   reads saved only about 15%. Converting digits was the largest single cost. Reserving
@@ -370,15 +389,15 @@ second run. At 10×, waits can look shorter because more targets are already due
   bytes per stored timing. Timed processing is O(events); each exact
   percentile summary adds O(samples log samples) after the run.
 - This is a local synthetic benchmark, not exchange-to-application latency,
-  a real-time guarantee or a live feed parser. The short hot-loop runs and shared
-  host make absolute rates noisy.
+  a real-time guarantee or a live feed parser. The hot-loop runs are
+  short and other programs were running on the PC, so absolute rates are noisy.
 - [GitHub Actions](.github/workflows/ci.yml) runs the tests with GCC and Clang on
   Linux, Clang on macOS, and `make sanitize` (AddressSanitizer with leak checking, and
   UndefinedBehaviorSanitizer). Native Windows is not a target; use WSL.
-- The block-reading CSV loader was compared with the original on over 16 million randomly
-  damaged inputs: same rows or same error every time, apart from clearer wording for
-  overlong rows. Use a new build directory when switching compilers
-  or flags, e.g. `make BUILD=build-clang CXX=clang++ test`.
+- In a one-off test that is not in this repository, the block-reading CSV loader was compared
+  with the original on 14.5 million randomly damaged inputs: same rows or same error every
+  time, apart from clearer wording for overlong rows. Use a new build directory when
+  switching compilers or flags, e.g. `make BUILD=build-clang CXX=clang++ test`.
 
 ## Author
 

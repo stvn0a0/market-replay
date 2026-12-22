@@ -15,7 +15,7 @@ inline constexpr std::uint32_t max_events = 5'000'000;
 inline constexpr std::uint32_t max_symbols = 4096;
 
 // Also the record layout of binary captures, so keep the order and sizes of the
-// fields. The row limit lets us store seq in 32 bits.
+// fields. With the row limit, seq fits in 32 bits.
 struct Quote {
     std::uint64_t ts_ns;
     std::uint32_t seq;

@@ -1,6 +1,10 @@
 /build/
 /build-*/
 /quotes.csv
+/quotes.bin
+# Feeds, generated or downloaded. Nasdaq's sample files do not belong in the repository.
+*.itch
+*.gz
 /.DS_Store
 *.dSYM/
 __pycache__/

@@ -22,9 +22,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: make -j2 CXX=${{ matrix.cxx }} test
-      # Checks that the driver and program still agree. Shared runners are too
+      # Checks that the drivers and program still agree. Shared runners are too
       # noisy for the timings to mean anything.
       - run: python3 bench/run.py ./build/replay --events 20000 --trials 1
+      - run: python3 bench/book.py ./build/replay --events 200000 --trials 1
 
   sanitize:
     runs-on: ubuntu-24.04

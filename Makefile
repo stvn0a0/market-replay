@@ -7,7 +7,7 @@ SOURCES = src/book_text.cpp src/capture.cpp src/feed.cpp src/itch.cpp src/itch_g
 PROGRAM = $(BUILD)/replay
 TESTS = $(BUILD)/unit $(BUILD)/book
 
-.PHONY: all test demo benchmark sanitize
+.PHONY: all test demo benchmark benchmark-book sanitize
 all: $(PROGRAM)
 
 $(BUILD):
@@ -29,6 +29,9 @@ demo: $(PROGRAM)
 
 benchmark: $(PROGRAM)
 	python3 bench/run.py $(PROGRAM)
+
+benchmark-book: $(PROGRAM)
+	python3 bench/book.py $(PROGRAM)
 
 sanitize:
 	$(MAKE) BUILD=build-san CXXFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer" test

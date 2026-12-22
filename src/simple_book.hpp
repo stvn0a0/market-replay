@@ -34,7 +34,7 @@ class SimpleBook {
         return side == Side::buy ? prices.rbegin()->second.level : prices.begin()->second.level;
     }
 
-    auto find(std::uint64_t order) {
+    auto existing(std::uint64_t order) {
         const auto found = orders_.find(order);
         if (found == orders_.end()) unknown_order();
         return found;
@@ -77,16 +77,16 @@ public:
         return best(prices, side);
     }
 
-    Level reduce(std::uint64_t order, std::uint32_t shares) { return take(find(order), shares); }
+    Level reduce(std::uint64_t order, std::uint32_t shares) { return take(existing(order), shares); }
 
     Level remove(std::uint64_t order) {
-        const auto found = find(order);
+        const auto found = existing(order);
         const auto& [stock, side, price] = found->second;
         return take(found, find_line(stock, side, price)->at(order));
     }
 
     Level replace(std::uint64_t order, std::uint64_t new_order, std::uint32_t shares, std::uint32_t price) {
-        const auto old = find(order)->second;
+        const auto old = existing(order)->second;
         if (orders_.contains(new_order)) duplicate_order();
         remove(order);
         return add(new_order, old.stock, old.side, shares, price);
@@ -98,6 +98,18 @@ public:
             for (const auto& [price, there] : found->second) levels.push_back(there.level);
         if (side == Side::buy) return {levels.rbegin(), levels.rend()};
         return levels;
+    }
+
+    Level best(std::uint16_t stock, Side side) const {
+        const auto found = sides_.find({stock, side});
+        return found == sides_.end() ? Level{} : best(found->second, side);
+    }
+
+    std::optional<Resting> find(std::uint64_t id) const {
+        const auto found = orders_.find(id);
+        if (found == orders_.end()) return {};
+        const auto& [stock, side, price] = found->second;
+        return Resting{stock, side, price, find_line(stock, side, price)->at(id)};
     }
 
     std::vector<Waiting> line(std::uint16_t stock, Side side, std::uint32_t price) const {

@@ -38,16 +38,17 @@ void test_decoding() {
                               + messages::execute_at(0x0a0b, ts, order, 0x51525354, 0x41424344)
                               + messages::cancel(0x0a0b, ts, order, 0x51525354)
                               + messages::remove(0x0a0b, ts, order)
-                              + messages::replace(0x0a0b, ts, order, next, 0x61626364, 0x71727374));
+                              + messages::replace(0x0a0b, ts, order, next, 0x61626364, 0x71727374)
+                              + messages::trading(0x0a0b, ts, 'P'));
     const auto all = list(capture);
-    check(capture.messages == 8 && all.size() == 8, "message count");
+    check(capture.messages == 9 && all.size() == 9, "message count");
     std::string types;
     for (const auto& m : all) {
         types += m.type();
         check(m.locate() == 0x0a0b && m.ts_ns() == ts, "common fields");
-        if (m.type() != 'R') check(m.order() == order, "order reference");
+        if (m.type() != 'R' && m.type() != 'H') check(m.order() == order, "order reference");
     }
-    check(types == "RAFECXDU", "types in file order");
+    check(types == "RAFECXDUH", "types in file order");
     check(all[0].directory_stock() == "NVDA    ", "directory stock");
     check(all[1].side() == 'B' && all[2].side() == 'S', "side");
     for (int i : {1, 2}) {
@@ -58,6 +59,7 @@ void test_decoding() {
         check(all[static_cast<std::size_t>(i)].removed_shares() == 0x51525354, "removed shares");
     check(all[7].new_order() == next && all[7].new_shares() == 0x61626364
               && all[7].new_price() == 0x71727374, "replacement");
+    check(all[8].trading_state() == 'P', "trading state");
     check(capture.locates.size() == 1 && capture.locates.at("NVDA") == 0x0a0b, "stock name, trimmed");
 }
 
@@ -216,6 +218,7 @@ void test_line() {
     check(replay.book().first_in_line(2) && !replay.book().first_in_line(12), "first in line or not");
     check(!replay.book().first_in_line(999), "no such order");
     rejects([&] { replay.book().place(999); }, "unknown order");
+    check(!replay.book().find(999), "no order to find");
 }
 
 // Orders can appear after younger ones, but their number still says who came first.
@@ -296,12 +299,17 @@ void same_book(const A& a, const B& b, std::uint16_t stock, bool all_places) {
     for (const auto side : {Side::buy, Side::sell}) {
         const auto levels = a.depth(stock, side);
         if (levels != b.depth(stock, side)) throw std::runtime_error("books differ in depth");
+        const auto best = levels.empty() ? Level{} : levels.front();
+        if (a.best(stock, side) != best || b.best(stock, side) != best) throw std::runtime_error("wrong best level");
         for (const auto& level : levels) {
             const auto line = a.line(stock, side, level.price);
             if (line != b.line(stock, side, level.price)) throw std::runtime_error("books differ in line");
             Place expected{stock, side, level.price, 0, 0, 0};
             for (const auto& waiting : line) {
                 expected.shares = waiting.shares;
+                const Resting resting{stock, side, level.price, waiting.shares};
+                if (a.find(waiting.order) != resting || b.find(waiting.order) != resting)
+                    throw std::runtime_error("an order in line cannot be found");
                 if (all_places && (a.place(waiting.order) != expected || b.place(waiting.order) != expected))
                     throw std::runtime_error("place does not match the line");
                 ++expected.orders_ahead;

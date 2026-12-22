@@ -1,19 +1,13 @@
 #include "book_text.hpp"
 
+#include "format.hpp"
+
 #include <algorithm>
-#include <cstdio>
 #include <ostream>
 #include <stdexcept>
 
 namespace replay {
 namespace {
-template<class... Values>
-std::string format(const char* pattern, Values... values) {
-    char text[128];
-    std::snprintf(text, sizeof text, pattern, values...);
-    return text;
-}
-
 const char* name(Side side) { return side == Side::buy ? "bid" : "ask"; }
 
 std::string count(std::uint64_t n, const char* unit) {

@@ -4,7 +4,8 @@ A single-threaded C++20 command-line tool that replays market data and measures 
 fast and how punctually it is handled. It has two parts:
 
 - **`replay book`** rebuilds the full order book of every stock from Nasdaq's
-  order-by-order feed, TotalView-ITCH 5.0.
+  order-by-order feed, TotalView-ITCH 5.0. `replay fills` uses it to estimate how likely an
+  order is to be filled, depending on its place in line.
 - **`replay run`** replays synthetic top-of-book quotes, to measure the replay itself.
 
 Highlights, each measured and explained below:
@@ -192,7 +193,49 @@ The fast book is 2.5 times as fast as the simple one on real data and 2.8 times 
 generated feed. Real data has far more stocks and live orders, so less of the book fits in
 the CPU's fastest caches. The times cover decoding and updating the book, not the network or the disk.
 
-Not included: matching orders, predicting when an order will be filled, and live feeds.
+Not included: matching orders, hidden orders, and live feeds.
+
+### What is a place in line worth?
+
+Being first in line only helps if somebody trades before the price moves away. `replay
+fills` measures how much it helps:
+
+```sh
+# Needs about 1.6 GB of the sample file, because it covers trading after 9:45.
+./build/replay fills --input day.itch --from 09:45:00 --until 10:00:10 --symbol PLUG
+```
+
+```text
+PLUG: chance of a fill within 10 s, joining every second from 09:45:00 to 09:59:59
+  shares in line   samples     front    middle      back
+            1-99         0         -         -         -
+         100-499         0         -         -         -
+        500-1999         1      0.0%      0.0%      0.0%
+       2000-9999       121     22.3%     16.5%     16.5%
+          10000+      1678     10.9%      3.0%      3.0%
+```
+
+At the front of PLUG's long lines, an order had about three and a half times the chance of
+an order at the back. In NVDA at the same time, with 100–499 shares in line, the front had
+89.5% and the back 88.8%: the price moved so quickly that the place hardly mattered.
+
+- **Method.** Every second, [the program](src/fills.hpp) imagines one-share orders at the
+  front, in the middle and at the back of the line, at the best bid and the best ask. It
+  then follows the real feed. An imagined order is filled when an order behind it or at a
+  worse price trades, or when an order arrives on the other side that would have traded
+  with it.
+- **Why imagined orders?** Most real orders are cancelled, and not at random, so the ones
+  that stay until they trade are not a fair sample.
+- **Why three places at once?** Lines are long in some stocks and short in others. Comparing
+  long lines with short ones would compare different stocks. Here only the place differs.
+- **Check.** Real orders took the part of imagined ones. Between 9:45 and 10:00, 278,825 of
+  them counted as filled, and all but 2 had left the book by then. Those 2 were filled in an
+  auction that Nasdaq finished reporting 0.3 ms later. The same check had found a mistake
+  before: during a halt, orders can cross without trading.
+- **Limits.** This describes 15 minutes of one day; odds change during the day, so it is not
+  a forecast. Samples a second apart overlap, so they count for less than their number
+  suggests. One share does not move the market, but a large order would. Hidden orders and
+  auctions are ignored.
 
 ## What the numbers mean
 

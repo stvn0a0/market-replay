@@ -135,8 +135,8 @@ of a message, and a full day because at most 4 GiB of unpacked messages are load
 - **Places in line** go by order number, lowest first. The orders at a price form a linked
   list in the order they were added, and their numbers are compared only when somebody
   asks. That way adding or removing an order takes the same few steps however long the line
-  is. Keeping every line sorted was slower on real data. Most lines never see an order out
-  of turn, and for those the first order is known without a search.
+  is. Keeping every line sorted was slower on real data. If no order in a line showed up
+  out of turn, the first one is known without a search.
 - **Impossible input stops the run** with the message number: an unknown or repeated order
   number, more shares removed than an order has, time running backwards, a wrong length.
 

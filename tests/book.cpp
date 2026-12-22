@@ -2,9 +2,11 @@
 #include "check.hpp"
 #include "itch.hpp"
 #include "messages.hpp"
+#include "order_book.hpp"
 #include "simple_book.hpp"
 
 #include <iostream>
+#include <random>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -220,6 +222,69 @@ void test_generated_books() {
     }
     check(levels > 64 * 10, "generated books have depth");
 }
+
+template<class A, class B>
+void same_depth(const A& a, const B& b, std::uint16_t stock) {
+    for (const auto side : {Side::buy, Side::sell})
+        if (a.depth(stock, side) != b.depth(stock, side)) throw std::runtime_error("books differ in depth");
+    if (a.live_orders() != b.live_orders()) throw std::runtime_error("books differ in live orders");
+}
+
+// The whole book of the stock in question must match after every single message.
+void test_books_agree_on_a_feed() {
+    std::ostringstream out;
+    generate_itch(out, 60'000, 7);
+    const auto capture = read(out.str());
+    BookReplay<SimpleBook> simple(capture.most_live_orders);
+    BookReplay<OrderBook> fast(capture.most_live_orders);
+    for (const auto message : capture) {
+        simple.apply(message);
+        fast.apply(message);
+        same_depth(simple.book(), fast.book(), message.locate());
+    }
+    check(simple.finish().checksum == fast.finish().checksum, "same checksum for both books");
+}
+
+// Random calls, many of them impossible, on an order table kept as full as it can
+// get. Few distinct orders and prices, so that reuse and collisions are common.
+void test_books_agree_on_random_calls() {
+    std::mt19937_64 rng(1);
+    constexpr std::size_t most_live = 32;
+    constexpr std::uint32_t prices[] = {0, 1, 2, 5000, 5001, 0x7fffffff, 0x80000000, 0xffffffff};
+    std::vector<std::uint64_t> ids = {0, 1, 2, ~std::uint64_t{0}};
+    while (ids.size() < 48) ids.push_back(rng());
+
+    SimpleBook simple(most_live);
+    OrderBook fast(most_live);
+    std::size_t errors = 0, fullest = 0;
+    for (int call = 0; call < 200'000; ++call) {
+        const auto id = ids[rng() % ids.size()], new_id = ids[rng() % ids.size()];
+        const auto stock = static_cast<std::uint16_t>(rng() % 2 ? 65535 : 0);
+        const auto side = rng() % 2 ? Side::buy : Side::sell;
+        const auto shares = static_cast<std::uint32_t>(rng() % 50 ? 1 + rng() % 4 : 0xffffffff);
+        const auto price = prices[rng() % std::size(prices)];
+        auto kind = rng() % 8;
+        if (kind < 5 && simple.live_orders() == most_live) kind = 5;
+        const auto run = [&](auto& book) -> std::pair<Level, std::string> {
+            try {
+                if (kind < 5) return {book.add(id, stock, side, shares, price), ""};
+                if (kind == 5) return {book.reduce(id, shares), ""};
+                if (kind == 6) return {book.remove(id), ""};
+                return {book.replace(id, new_id, shares, price), ""};
+            } catch (const BookError& error) {
+                return {{}, error.what()};
+            }
+        };
+        const auto expected = run(simple);
+        if (run(fast) != expected) throw std::runtime_error("books differ on a random call");
+        errors += !expected.second.empty();
+        fullest = std::max(fullest, simple.live_orders());
+        same_depth(simple, fast, 0);
+        same_depth(simple, fast, 65535);
+    }
+    check(fullest == most_live, "the order table was filled");
+    check(errors > 10'000 && errors < 190'000, "a mix of possible and impossible calls");
+}
 } // namespace
 
 int main() {
@@ -231,6 +296,11 @@ int main() {
         test_impossible_messages<SimpleBook>();
         test_checksum<SimpleBook>();
         test_generated_books();
+        test_scenario<OrderBook>();
+        test_impossible_messages<OrderBook>();
+        test_checksum<OrderBook>();
+        test_books_agree_on_a_feed();
+        test_books_agree_on_random_calls();
         std::cout << checks << " book checks passed\n";
     } catch (const std::exception& e) {
         std::cerr << "FAIL: " << e.what() << '\n';

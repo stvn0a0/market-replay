@@ -1,6 +1,8 @@
+#include "book_replay.hpp"
 #include "check.hpp"
 #include "itch.hpp"
 #include "messages.hpp"
+#include "simple_book.hpp"
 
 #include <iostream>
 #include <sstream>
@@ -126,6 +128,98 @@ void test_generator() {
     rejects([&] { make(0, 1); }, "count");
     rejects([&] { make(5'000'001, 1); }, "count");
 }
+
+template<class Book>
+BookReplay<Book> play(const std::string& bytes) {
+    const auto capture = read(bytes);
+    BookReplay<Book> replay(capture.most_live_orders);
+    for (const auto message : capture) replay.apply(message);
+    return replay;
+}
+
+using Levels = std::vector<Level>;
+
+// Worked out by hand. Levels are {price, orders, shares}, best first.
+template<class Book>
+void test_scenario() {
+    using namespace messages;
+    std::string feed = directory(7, 1, "NVDA") + add(7, 1, 1, 'B', 100, 5000) + add(7, 1, 2, 'B', 200, 5000)
+                       + add(7, 1, 3, 'B', 50, 4900) + add(7, 1, 4, 'S', 300, 5100)
+                       + add(7, 1, 5, 'S', 10, 5200, "FIRM") + add(8, 1, 6, 'B', 1, 5000);
+    const auto expect = [&](std::uint16_t stock, const Levels& bids, const Levels& asks, const char* what) {
+        const auto replay = play<Book>(feed);
+        check(replay.book().depth(stock, Side::buy) == bids, what);
+        check(replay.book().depth(stock, Side::sell) == asks, what);
+    };
+    const Levels asks = {{5100, 1, 300}, {5200, 1, 10}};
+    expect(7, {{5000, 2, 300}, {4900, 1, 50}}, asks, "adds join their price level");
+    expect(8, {{5000, 1, 1}}, {}, "stocks have separate books");
+    expect(9, {}, {}, "a stock without orders is empty");
+
+    feed += execute(7, 2, 1, 40);
+    expect(7, {{5000, 2, 260}, {4900, 1, 50}}, asks, "partial execution");
+    feed += execute_at(7, 3, 1, 60, 4999);
+    expect(7, {{5000, 1, 200}, {4900, 1, 50}}, asks, "full execution at another price");
+    feed += cancel(7, 4, 4, 100);
+    expect(7, {{5000, 1, 200}, {4900, 1, 50}}, {{5100, 1, 200}, {5200, 1, 10}}, "partial cancel");
+    feed += replace(7, 5, 2, 9, 75, 5050);
+    expect(7, {{5050, 1, 75}, {4900, 1, 50}}, {{5100, 1, 200}, {5200, 1, 10}}, "replace moves the order");
+    feed += replace(7, 5, 4, 10, 20, 5200);
+    expect(7, {{5050, 1, 75}, {4900, 1, 50}}, {{5200, 2, 30}}, "replace keeps the side");
+    feed += remove(7, 6, 3) + frame(start('P', 7, 6) + std::string(33, 'x'));
+    expect(7, {{5050, 1, 75}}, {{5200, 2, 30}}, "delete, then a trade that is not in the book");
+    feed += remove(7, 7, 9) + cancel(7, 7, 5, 10);
+    expect(7, {}, {{5200, 1, 20}}, "canceling every share removes the order");
+
+    const auto stats = play<Book>(feed).finish();
+    check(stats.messages == 16 && stats.adds == 6 && stats.executions == 2 && stats.cancels == 2
+              && stats.deletes == 2 && stats.replaces == 2, "counts by type");
+    check(stats.executed_shares == 100, "executed shares");
+    check(stats.live_orders == 2 && stats.peak_live_orders == 6, "live orders");
+}
+
+template<class Book>
+void test_impossible_messages() {
+    using namespace messages;
+    const auto a = add(1, 1, 1, 'B', 100, 5000), b = add(1, 1, 2, 'B', 100, 5000);
+    for (const auto& unknown : {execute(1, 1, 3, 1), execute_at(1, 1, 3, 1, 1), cancel(1, 1, 3, 1),
+                                remove(1, 1, 3), replace(1, 1, 3, 4, 1, 1)})
+        rejects([&] { play<Book>(a + unknown); }, "message 2: unknown order");
+    rejects([&] { play<Book>(a + b + a); }, "message 3: order already exists");
+    rejects([&] { play<Book>(a + b + replace(1, 1, 1, 2, 1, 1)); }, "message 3: order already exists");
+    rejects([&] { play<Book>(a + replace(1, 1, 1, 1, 1, 1)); }, "message 2: order already exists");
+    rejects([&] { play<Book>(a + execute(1, 1, 1, 101)); }, "message 2: removes more shares");
+    rejects([&] { play<Book>(a + cancel(1, 1, 1, 60) + cancel(1, 1, 1, 41)); }, "message 3: removes more shares");
+    rejects([&] { play<Book>(a + execute(1, 1, 1, 100) + remove(1, 1, 1)); }, "message 3: unknown order");
+    rejects([&] { play<Book>(a + replace(1, 1, 1, 2, 5, 5) + remove(1, 1, 1)); }, "message 3: unknown order");
+    // An order number can be used again once its order is gone.
+    check(play<Book>(a + remove(1, 1, 1) + a).book().live_orders() == 1, "reused order number");
+}
+
+template<class Book>
+void test_checksum() {
+    using namespace messages;
+    const auto a = add(1, 1, 1, 'B', 100, 5000), b = add(1, 1, 2, 'B', 100, 4000);
+    const auto sum = [](const std::string& feed) { return play<Book>(feed).finish().checksum; };
+    check(sum(a + b) == sum(a + b), "repeatable");
+    check(sum(a + b) != sum(a + add(1, 1, 2, 'B', 101, 4000)), "covers levels below the best");
+    check(sum(a + b) != sum(b + a), "covers the best level along the way");
+}
+
+// Any uncrossed book is fine, but a crossed one would mean the generator is wrong.
+void test_generated_books() {
+    std::ostringstream out;
+    generate_itch(out, 100'000, 42);
+    const auto replay = play<SimpleBook>(out.str());
+    std::size_t levels = 0;
+    for (std::uint16_t stock = 1; stock <= 64; ++stock) {
+        const auto bids = replay.book().depth(stock, Side::buy), asks = replay.book().depth(stock, Side::sell);
+        if (bids.empty() || asks.empty() || bids[0].price >= asks[0].price)
+            throw std::runtime_error("generated book is empty or crossed");
+        levels += bids.size() + asks.size();
+    }
+    check(levels > 64 * 10, "generated books have depth");
+}
 } // namespace
 
 int main() {
@@ -133,6 +227,10 @@ int main() {
         test_decoding();
         test_loading();
         test_generator();
+        test_scenario<SimpleBook>();
+        test_impossible_messages<SimpleBook>();
+        test_checksum<SimpleBook>();
+        test_generated_books();
         std::cout << checks << " book checks passed\n";
     } catch (const std::exception& e) {
         std::cerr << "FAIL: " << e.what() << '\n';

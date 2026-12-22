@@ -1,0 +1,87 @@
+#pragma once
+
+#include "book.hpp"
+#include "feed.hpp"
+#include "itch.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+
+namespace replay {
+struct BookStats {
+    std::uint64_t checksum = checksum_seed;
+    std::size_t messages{}, adds{}, executions{}, cancels{}, deletes{}, replaces{};
+    std::uint64_t executed_shares{};
+    std::size_t live_orders{}, peak_live_orders{};
+};
+
+// Applies a feed to a book, one message at a time.
+template<class Book>
+class BookReplay {
+    Book book_;
+    BookStats stats_;
+
+    Level change(const Message& m) {
+        switch (m.type()) {
+        case 'A':
+        case 'F':
+            ++stats_.adds;
+            return book_.add(m.order(), m.locate(), m.side() == 'B' ? Side::buy : Side::sell,
+                             m.added_shares(), m.added_price());
+        case 'E':
+        case 'C': // executed away from its displayed price, but it leaves the same level
+            ++stats_.executions;
+            stats_.executed_shares += m.removed_shares();
+            return book_.reduce(m.order(), m.removed_shares());
+        case 'X':
+            ++stats_.cancels;
+            return book_.reduce(m.order(), m.removed_shares());
+        case 'D':
+            ++stats_.deletes;
+            return book_.remove(m.order());
+        default: // 'U'
+            ++stats_.replaces;
+            return book_.replace(m.order(), m.new_order(), m.new_shares(), m.new_price());
+        }
+    }
+
+    static bool changes_book(char type) {
+        switch (type) {
+        case 'A': case 'F': case 'E': case 'C': case 'X': case 'D': case 'U': return true;
+        default: return false; // trades against hidden orders, auctions, status messages
+        }
+    }
+
+    void fingerprint(const Level& level) {
+        stats_.checksum = mix(stats_.checksum, pair(level.price, level.orders), level.shares);
+    }
+
+public:
+    explicit BookReplay(std::size_t most_live_orders) : book_(most_live_orders) {}
+
+    void apply(const Message& m) {
+        ++stats_.messages;
+        if (!changes_book(m.type())) return;
+        try {
+            fingerprint(change(m));
+        } catch (const BookError& error) {
+            reject("message", stats_.messages, error.what());
+        }
+        stats_.peak_live_orders = std::max(stats_.peak_live_orders, book_.live_orders());
+    }
+
+    const Book& book() const { return book_; }
+
+    // The checksum so far covers the best level after every change. This adds every
+    // level that is left, so two books agree only if their full depth does.
+    BookStats finish() {
+        for (std::uint32_t stock = 0; stock <= 0xffff; ++stock)
+            for (const auto side : {Side::buy, Side::sell})
+                for (const auto& level : book_.depth(static_cast<std::uint16_t>(stock), side))
+                    fingerprint(level);
+        stats_.live_orders = book_.live_orders();
+        return stats_;
+    }
+};
+} // namespace replay

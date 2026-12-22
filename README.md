@@ -7,7 +7,15 @@ fast and how punctually it is handled. It has two parts:
   order-by-order feed, TotalView-ITCH 5.0.
 - **`replay run`** replays synthetic top-of-book quotes, to measure the replay itself.
 
-Both answer the same two questions: **How quickly can the handler process preloaded
+Highlights, each measured and explained below:
+
+- 31.4 million real Nasdaq messages across 12,076 stocks, at 127 ns per message. Tracking
+  places in line was added after that measurement and costs about 5–10%.
+- 2.5 times as fast on real data as a simple book built on standard maps, which also serves
+  as the correctness check: on a generated feed, both have to agree after every message.
+- Binary captures load one million quotes in 9.7 ms, down from 111.8 ms for the first CSV loader.
+
+Both parts answer the same two questions: **How quickly can the handler process preloaded
 events?** And **how late does the process wake up when following the original event
 clock?**
 
@@ -328,3 +336,7 @@ second run. At 10×, waits can look shorter because more targets are already due
   damaged inputs: same rows or same error every time, apart from clearer wording for
   overlong rows. Use a new build directory when switching compilers
   or flags, e.g. `make BUILD=build-clang CXX=clang++ test`.
+
+## Author
+
+Created and maintained by Wei-Han (Steven) Chen · [stvn0a0.dev](https://stvn0a0.dev)

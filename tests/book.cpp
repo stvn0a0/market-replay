@@ -147,7 +147,8 @@ BookReplay<Book> play(const std::string& bytes) {
 
 using Levels = std::vector<Level>;
 
-// Worked out by hand. Levels are {price, orders, shares}, best first.
+// The expected books are written out, not computed. Levels are {price, orders, shares},
+// best first.
 template<class Book>
 void test_scenario() {
     using namespace messages;
@@ -186,7 +187,7 @@ void test_scenario() {
     check(stats.live_orders == 2 && stats.peak_live_orders == 6, "live orders");
 }
 
-// Worked out by hand. Lines are {order, shares}, oldest first.
+// The expected lines are written out, not computed. Lines are {order, shares}, oldest first.
 template<class Book>
 void test_line() {
     using namespace messages;

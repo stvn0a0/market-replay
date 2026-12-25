@@ -45,7 +45,7 @@ std::vector<Quote> load_binary(std::istream& in) {
     auto checksum = checksum_seed;
     std::uint64_t previous_ts = 0;
     // One block at a time keeps the records in cache while they are checked, and
-    // a false count cannot make us fill memory for records that are not there.
+    // a false count cannot fill memory with records that are not there.
     constexpr std::size_t block = 32'768;
     while (quotes.size() < head.count) {
         const auto first = quotes.size();

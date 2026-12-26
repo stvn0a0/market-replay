@@ -65,6 +65,10 @@ public:
     // The imagined order waits behind every order up to this number.
     void join(std::size_t id, std::uint16_t stock, Side side, std::uint32_t price, std::uint64_t number);
 
+    // Stops following the orders on this side with a lower id than this. Only for ids that
+    // rise from one join to the next.
+    void forget(std::uint16_t stock, Side side, std::size_t first_kept);
+
     bool halted(std::uint16_t stock) const { return halted_[stock]; }
 
     // Calls filled(id) for every imagined order that this message fills. Needs the book
@@ -96,11 +100,12 @@ public:
 // the middle (behind the oldest orders that hold half of the shares) and at the back.
 struct Trial {
     std::uint64_t joined{}, shares_in_line{};
-    std::array<std::optional<ns>, 3> waited{}; // empty if not filled before the feed ended
+    std::array<std::optional<ns>, 3> waited{}; // empty if not filled in the time given
 };
 
 // Joins the best bid and the best ask of every stock, or only of this one, once per
 // second, except during halts. Stops `within` before the feed ends, so that every order has that long.
+// Orders are not followed any longer than that, which keeps the work per message from growing with the feed.
 std::vector<Trial> try_fills(const ItchCapture& feed, std::uint64_t from, ns within,
                              std::optional<std::uint16_t> stock = {});
 

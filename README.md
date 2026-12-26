@@ -157,7 +157,8 @@ python3 bench/book.py ./build/replay --feed day.itch --until 09:31:00
   last one at its price, so if none showed up out of turn, the first in line is known
   without a search.
 - **Impossible input stops the run** with the message number: an unknown or repeated order
-  number, more shares removed than an order has, time running backwards, a wrong length.
+  number, a change that names another stock than its order has, more shares removed than an
+  order has, time running backwards, a wrong length.
 
 ### Is it right?
 

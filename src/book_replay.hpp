@@ -39,16 +39,16 @@ class BookReplay {
             if (m.type() == 'E') stats_.executions_first_in_line += book_.first_in_line(m.order());
             else ++stats_.executions_at_another_price;
             stats_.executed_shares += m.removed_shares();
-            return book_.reduce(m.order(), m.removed_shares());
+            return book_.reduce(m.order(), m.locate(), m.removed_shares());
         case 'X':
             ++stats_.cancels;
-            return book_.reduce(m.order(), m.removed_shares());
+            return book_.reduce(m.order(), m.locate(), m.removed_shares());
         case 'D':
             ++stats_.deletes;
-            return book_.remove(m.order());
+            return book_.remove(m.order(), m.locate());
         default: // 'U'
             ++stats_.replaces;
-            return book_.replace(m.order(), m.new_order(), m.new_shares(), m.new_price());
+            return book_.replace(m.order(), m.locate(), m.new_order(), m.new_shares(), m.new_price());
         }
     }
 

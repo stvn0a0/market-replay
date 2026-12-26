@@ -34,9 +34,10 @@ class SimpleBook {
         return side == Side::buy ? prices.rbegin()->second.level : prices.begin()->second.level;
     }
 
-    auto existing(std::uint64_t order) {
+    auto existing(std::uint64_t order, std::uint16_t stock) {
         const auto found = orders_.find(order);
         if (found == orders_.end()) unknown_order();
+        if (found->second.stock != stock) wrong_stock();
         return found;
     }
 
@@ -77,19 +78,21 @@ public:
         return best(prices, side);
     }
 
-    Level reduce(std::uint64_t order, std::uint32_t shares) { return take(existing(order), shares); }
-
-    Level remove(std::uint64_t order) {
-        const auto found = existing(order);
-        const auto& [stock, side, price] = found->second;
-        return take(found, find_line(stock, side, price)->at(order));
+    Level reduce(std::uint64_t order, std::uint16_t stock, std::uint32_t shares) {
+        return take(existing(order, stock), shares);
     }
 
-    Level replace(std::uint64_t order, std::uint64_t new_order, std::uint32_t shares, std::uint32_t price) {
-        const auto old = existing(order)->second;
+    Level remove(std::uint64_t order, std::uint16_t stock) {
+        const auto found = existing(order, stock);
+        return take(found, find_line(stock, found->second.side, found->second.price)->at(order));
+    }
+
+    Level replace(std::uint64_t order, std::uint16_t stock, std::uint64_t new_order, std::uint32_t shares,
+                  std::uint32_t price) {
+        const auto side = existing(order, stock)->second.side;
         if (orders_.contains(new_order)) duplicate_order();
-        remove(order);
-        return add(new_order, old.stock, old.side, shares, price);
+        remove(order, stock);
+        return add(new_order, stock, side, shares, price);
     }
 
     std::vector<Level> depth(std::uint16_t stock, Side side) const {

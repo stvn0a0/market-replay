@@ -132,9 +132,10 @@ class OrderBook {
         return lines.back();
     }
 
-    OrderTable::Order& existing(std::uint64_t id) {
+    OrderTable::Order& existing(std::uint64_t id, std::uint16_t stock) {
         auto& order = orders_.find(id);
         if (!order.shares) unknown_order();
+        if (order.side_index / 2 != stock) wrong_stock();
         return order;
     }
 
@@ -190,15 +191,18 @@ public:
         return join(orders_.insert(place, {id, shares, price, index(stock, side), true, 0, 0}));
     }
 
-    Level reduce(std::uint64_t id, std::uint32_t shares) { return take(existing(id), shares); }
+    Level reduce(std::uint64_t id, std::uint16_t stock, std::uint32_t shares) {
+        return take(existing(id, stock), shares);
+    }
 
-    Level remove(std::uint64_t id) {
-        auto& order = existing(id);
+    Level remove(std::uint64_t id, std::uint16_t stock) {
+        auto& order = existing(id, stock);
         return take(order, order.shares);
     }
 
-    Level replace(std::uint64_t id, std::uint64_t new_id, std::uint32_t shares, std::uint32_t price) {
-        auto& order = existing(id);
+    Level replace(std::uint64_t id, std::uint16_t stock, std::uint64_t new_id, std::uint32_t shares,
+                  std::uint32_t price) {
+        auto& order = existing(id, stock);
         if (orders_.find(new_id).shares) duplicate_order();
         const auto side_index = order.side_index;
         take(order, order.shares);

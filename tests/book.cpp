@@ -98,6 +98,8 @@ void test_loading() {
     rejects([&] { read(add(1, 1, 1, 'X', 10, 500)); }, "message 1: side must be B or S");
     rejects([&] { read(add(1, 1, 1, 'B', 0, 500)); }, "message 1: order has no shares");
     rejects([&] { read(a + replace(1, 200, 1, 2, 0, 500)); }, "message 2: order has no shares");
+    for (const auto& nothing : {execute(1, 200, 1, 0), execute_at(1, 200, 1, 0, 500), cancel(1, 200, 1, 0)})
+        rejects([&] { read(a + nothing); }, "message 2: removes no shares");
     rejects([&] { read(frame(start('S', 0, 1).substr(0, 10))); }, "message 1: wrong length");
     for (const auto& whole : {directory(1, 1, "X"), a, add(1, 1, 1, 'B', 1, 1, "FIRM"), execute(1, 1, 1, 1),
                               execute_at(1, 1, 1, 1, 1), cancel(1, 1, 1, 1), c, replace(1, 1, 1, 2, 1, 1)}) {

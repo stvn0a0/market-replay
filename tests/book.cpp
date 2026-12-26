@@ -283,6 +283,8 @@ void test_checksum() {
     check(sum(a + b) == sum(a + b), "repeatable");
     check(sum(a + b) != sum(a + add(1, 1, 2, 'B', 101, 4000)), "covers levels below the best");
     check(sum(a + b) != sum(b + a), "covers the best level along the way");
+    check(sum(a) != sum(add(1, 1, 1, 'S', 100, 5000)), "covers the side");
+    check(sum(a) != sum(add(2, 1, 1, 'B', 100, 5000)), "covers the stock");
 }
 
 // Any uncrossed book is fine, but a crossed one would mean the generator is wrong.

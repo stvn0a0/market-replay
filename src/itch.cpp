@@ -55,6 +55,8 @@ ItchCapture load_itch(std::istream& in, std::uint64_t until, std::size_t max_byt
             if (live) --live;
         } else if (type == 'U') {
             if (!message.new_shares()) fail("order has no shares");
+        } else if (type == 'E' || type == 'C' || type == 'X') {
+            if (!message.removed_shares()) fail("removes no shares");
         } else if (type == 'R') {
             auto stock = message.directory_stock();
             stock = stock.substr(0, stock.find_last_not_of(' ') + 1);

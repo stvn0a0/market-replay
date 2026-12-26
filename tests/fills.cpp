@@ -71,6 +71,13 @@ void test_what_fills_an_order() {
     const auto asks = read(add(7, 2, 50, 'S', 1, 5000) + add(7, 2, 51, 'S', 1, 4900));
     for (const auto m : asks) watch.see(m, OrderBook(1), [&](std::size_t id) { seen += std::to_string(id) + ' '; });
     check(seen == "2 1 ", "the better price first");
+
+    for (std::size_t id = 3; id < 6; ++id) watch.join(id, 7, Side::buy, 5000, 20);
+    watch.forget(7, Side::buy, 5);
+    watch.forget(7, Side::sell, 9);
+    seen.clear();
+    for (const auto m : asks) watch.see(m, OrderBook(1), [&](std::size_t id) { seen += std::to_string(id) + ' '; });
+    check(seen == "5 ", "older orders on that side are no longer followed");
 }
 
 // Real orders stand in for imagined ones. Trades go to the front of the line, so by the
@@ -125,7 +132,7 @@ void test_trials() {
         return all;
     };
     const std::string last = "2s 295: 2 2 -\n2s 40: - - -\n";
-    const auto all = "0s 400: 2 5 10\n0s 40: - - -\n1s 300: 1 1 6\n1s 40: - - -\n" + last;
+    const auto all = "0s 400: 2 5 -\n0s 40: - - -\n1s 300: 1 1 6\n1s 40: - - -\n" + last;
     check(text(t, {}) == all, "both sides, every second: front, middle and back");
     check(text(t, 7) == all && text(t, 8).empty(), "one stock");
     check(text(t + 2 * second, {}) == last, "from a later time");
@@ -148,6 +155,21 @@ void test_odds() {
                        "       2000-9999         0         -         -         -\n"
                        "          10000+         1      0.0%      0.0%      0.0%\n", "table of odds");
 }
+
+// An order is followed up to and including the last nanosecond of its time.
+void test_deadline() {
+    using namespace messages;
+    const std::uint64_t t = 100 * second;
+    for (const std::uint64_t late : {0u, 1u}) {
+        const auto deadline = t + 2 * second + late;
+        const auto feed = read(directory(7, t, "ABC") + add(7, t, 1, 'B', 10, 5000) + add(7, t, 2, 'S', 10, 5100)
+                               + execute(7, deadline, 1, 1) + remove(7, t + 9 * second, 2));
+        const auto trials = try_fills(feed, t + 1, 2 * second - 1);
+        const auto expected = late ? std::optional<ns>{} : std::optional<ns>{2 * second - 1};
+        check(trials.at(0).joined == t + 1 && trials[0].waited[0] == expected, "filled at the deadline or too late");
+        check(fill_odds(trials, 2 * second - 1)[0].filled[0] == 2 - late, "the odds count the deadline");
+    }
+}
 } // namespace
 
 int main() {
@@ -156,6 +178,7 @@ int main() {
         test_against_real_orders();
         test_trials();
         test_odds();
+        test_deadline();
         std::cout << checks << " fill checks passed\n";
     } catch (const std::exception& e) {
         std::cerr << "FAIL: " << e.what() << '\n';

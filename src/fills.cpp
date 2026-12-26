@@ -29,6 +29,12 @@ void FillWatch::join(std::size_t id, std::uint16_t stock, Side side, std::uint32
     waiting.push_back({number, price, id});
 }
 
+void FillWatch::forget(std::uint16_t stock, Side side, std::size_t first_kept) {
+    auto& waiting = sides_[index(stock, side)].waiting;
+    waiting.erase(waiting.begin(), std::find_if(waiting.begin(), waiting.end(),
+                                                [&](const Order& order) { return order.id >= first_kept; }));
+}
+
 std::vector<Trial> try_fills(const ItchCapture& feed, std::uint64_t from, ns within, std::optional<std::uint16_t> stock) {
     if (feed.last_ts < within || feed.last_ts - within < from)
         throw std::runtime_error("the feed ends too soon after the start to wait that long for a fill");
@@ -43,7 +49,9 @@ std::vector<Trial> try_fills(const ItchCapture& feed, std::uint64_t from, ns wit
     std::vector<std::uint64_t> newest(65'536); // highest order number so far, by stock
     std::vector<Trial> trials;
     FillWatch watch; // the order at place p of trial i has the id 3 * i + p
+    std::size_t in_time = 0; // the first trial that can still be filled within the time
     const auto join = [&](std::uint64_t now) {
+        while (in_time < trials.size() && now - trials[in_time].joined > within) ++in_time;
         for (const auto number : stocks) {
             const auto bid = book.best(number, Side::buy), ask = book.best(number, Side::sell);
             if (watch.halted(number) || !bid.shares || !ask.shares || bid.price >= ask.price) continue;
@@ -51,6 +59,7 @@ std::vector<Trial> try_fills(const ItchCapture& feed, std::uint64_t from, ns wit
                 const auto& level = side == Side::buy ? bid : ask;
                 const auto line = book.line(number, side, level.price);
                 const auto id = 3 * trials.size();
+                watch.forget(number, side, 3 * in_time);
                 watch.join(id, number, side, level.price, 0);
                 watch.join(id + 1, number, side, level.price, middle(line, level.shares));
                 watch.join(id + 2, number, side, level.price, newest[number]);
@@ -64,7 +73,8 @@ std::vector<Trial> try_fills(const ItchCapture& feed, std::uint64_t from, ns wit
         for (; next_join < m.ts_ns() && next_join <= last_join; next_join += second) join(next_join);
         watch.see(m, book, [&](std::size_t id) {
             auto& trial = trials[id / 3];
-            trial.waited[id % 3] = m.ts_ns() - trial.joined;
+            const auto waited = m.ts_ns() - trial.joined;
+            if (waited <= within) trial.waited[id % 3] = waited;
         });
         replay.apply(m);
         if (m.type() == 'A' || m.type() == 'F') newest[m.locate()] = std::max(newest[m.locate()], m.order());

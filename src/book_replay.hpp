@@ -80,17 +80,21 @@ public:
     const Book& book() const { return book_; }
 
     // The checksum so far covers the best level after every change. This adds every
-    // level that is left and the orders in line there, so two books agree only if they
-    // match completely.
+    // level that is left, with its stock and side, and the orders in line there, so two
+    // books agree only if they match completely.
     BookStats finish() {
         for (std::uint32_t number = 0; number <= 0xffff; ++number) {
             const auto stock = static_cast<std::uint16_t>(number);
-            for (const auto side : {Side::buy, Side::sell})
-                for (const auto& level : book_.depth(stock, side)) {
+            for (const auto side : {Side::buy, Side::sell}) {
+                const auto levels = book_.depth(stock, side);
+                if (levels.empty()) continue;
+                stats_.checksum = mix(stats_.checksum, stock, side == Side::sell);
+                for (const auto& level : levels) {
                     fingerprint(level);
                     for (const auto& waiting : book_.line(stock, side, level.price))
                         stats_.checksum = mix(stats_.checksum, waiting.order, waiting.shares);
                 }
+            }
         }
         stats_.live_orders = book_.live_orders();
         return stats_;

@@ -165,7 +165,7 @@ python3 bench/book.py ./build/replay --feed day.itch --until 09:31:00
   `std::unordered_map`, has to match the fast one: full depth and every line after every
   message of a generated feed, and through 200,000 random calls, many of them impossible.
 - Both report the same `checksum`. It covers the best price level after every change, and
-  every level and order left at the end.
+  every level and order left at the end, with its stock and side.
 - On real data up to 09:31, 290,993 of 290,995 executions were at the best price in this
   book, as they should be. The other two came at 09:30:00, at the price of the opening
   auction. After each of 29.3 million changes, no bid was at or above an ask while the

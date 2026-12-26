@@ -259,6 +259,9 @@ void test_impossible_messages() {
     for (const auto& unknown : {execute(1, 1, 3, 1), execute_at(1, 1, 3, 1, 1), cancel(1, 1, 3, 1),
                                 remove(1, 1, 3), replace(1, 1, 3, 4, 1, 1)})
         rejects([&] { play<Book>(a + unknown); }, "message 2: unknown order");
+    for (const auto& elsewhere : {execute(2, 1, 1, 1), execute_at(2, 1, 1, 1, 1), cancel(2, 1, 1, 1),
+                                  remove(2, 1, 1), replace(2, 1, 1, 4, 1, 1)})
+        rejects([&] { play<Book>(a + elsewhere); }, "message 2: order belongs to another stock");
     rejects([&] { play<Book>(a + b + a); }, "message 3: order already exists");
     rejects([&] { play<Book>(a + b + replace(1, 1, 1, 2, 1, 1)); }, "message 3: order already exists");
     rejects([&] { play<Book>(a + replace(1, 1, 1, 1, 1, 1)); }, "message 2: order already exists");
@@ -362,9 +365,9 @@ void test_books_agree_on_random_calls() {
         const auto run = [&](auto& book) -> std::pair<Level, std::string> {
             try {
                 if (kind < 5) return {book.add(id, stock, side, shares, price), ""};
-                if (kind == 5) return {book.reduce(id, shares), ""};
-                if (kind == 6) return {book.remove(id), ""};
-                return {book.replace(id, new_id, shares, price), ""};
+                if (kind == 5) return {book.reduce(id, stock, shares), ""};
+                if (kind == 6) return {book.remove(id, stock), ""};
+                return {book.replace(id, stock, new_id, shares, price), ""};
             } catch (const BookError& error) {
                 return {{}, error.what()};
             }

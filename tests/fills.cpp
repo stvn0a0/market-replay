@@ -130,6 +130,13 @@ void test_trials() {
     check(text(t, 7) == all && text(t, 8).empty(), "one stock");
     check(text(t + 2 * second, {}) == last, "from a later time");
     rejects([&] { text(t + 2 * second + 1, {}); }, "feed ends too soon");
+
+    const auto orders = directory(7, t, "ABC") + directory(8, t, "DEF") + add(7, t, 1, 'B', 10, 5000)
+                        + add(7, t, 2, 'S', 10, 5100);
+    for (const auto& elsewhere : {execute(8, t + second, 1, 1), execute_at(8, t + second, 1, 1, 4990),
+                                  cancel(8, t + second, 1, 1), remove(8, t + second, 1),
+                                  replace(8, t + second, 1, 3, 10, 5000)})
+        rejects([&] { try_fills(read(orders + elsewhere), t, second); }, "message 5: order belongs to another stock");
 }
 
 void test_odds() {

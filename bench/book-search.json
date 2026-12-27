@@ -1,0 +1,375 @@
+{
+  "started": "2026-12-27T05:24:12+00:00",
+  "finished": "2026-12-27T05:26:15+00:00",
+  "machine": {
+    "cpu": "AMD Ryzen 7 7800X3D 8-Core Processor",
+    "arch": "x86_64",
+    "os": "Ubuntu 24.04.1 LTS",
+    "kernel": "5.15.167.4-microsoft-standard-WSL2",
+    "clock": "tsc",
+    "compiler": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04) 13.3.0"
+  },
+  "notes": [
+    "Windows 11 Pro 10.0.26300 host, Power saver plan",
+    "Heavy programs closed before the session"
+  ],
+  "real_feed": {
+    "file": "S112825-v50-first-500MB.itch",
+    "bytes": 1326936392,
+    "until": "09:31:00"
+  },
+  "versions": {
+    "c311fc3": {
+      "commit": "c311fc345823fff506535dbc2f3f827e81e863dd",
+      "date": "2026-12-21T22:45:38-08:00",
+      "subject": "Search price levels by bisection, which holds up at the market open",
+      "compile_command": "g++  -std=c++20 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Isrc -pthread -O3 -DNDEBUG src/main.cpp src/book_text.cpp src/capture.cpp src/feed.cpp src/itch.cpp src/itch_generate.cpp  -o \"build/replay\"",
+      "generated": {
+        "until": null,
+        "trials": 7,
+        "messages": 1000065,
+        "checksum": "24a915fd56f29f0a",
+        "stocks": 64,
+        "adds": 435954,
+        "executions": 55586,
+        "cancels": 27565,
+        "deletes": 387596,
+        "replaces": 83343,
+        "executed_shares": 13133701,
+        "live_orders": 19392,
+        "peak_live_orders": 19668,
+        "median_load_ns": 16624748,
+        "median_ns_per_message": {
+          "fast": 45.6
+        },
+        "spread_ns_per_message": {
+          "fast": {
+            "min": 44.5,
+            "max": 48.4,
+            "range_percent_of_median": 8.6
+          }
+        },
+        "ns_per_message": {
+          "fast": [
+            44.5,
+            44.5,
+            46.3,
+            48.4,
+            44.9,
+            45.6,
+            46.4
+          ]
+        },
+        "median_service_ns": {
+          "fast": {
+            "p50": 54,
+            "p95": 87,
+            "p99": 119,
+            "max": 173932
+          }
+        },
+        "service_ns": {
+          "fast": {
+            "p50": [
+              54,
+              54,
+              54,
+              54,
+              55,
+              54,
+              54
+            ],
+            "p95": [
+              87,
+              87,
+              97,
+              87,
+              97,
+              97,
+              87
+            ],
+            "p99": [
+              109,
+              119,
+              119,
+              109,
+              120,
+              130,
+              119
+            ],
+            "max": [
+              111044,
+              287077,
+              409713,
+              83700,
+              454276,
+              173932,
+              148300
+            ]
+          }
+        }
+      },
+      "real": {
+        "until": "09:31:00",
+        "trials": 7,
+        "messages": 31431456,
+        "checksum": "6a408c835122105a",
+        "stocks": 12076,
+        "adds": 15146990,
+        "executions": 290995,
+        "cancels": 982271,
+        "deletes": 11168963,
+        "replaces": 1682976,
+        "executed_shares": 43637806,
+        "live_orders": 3789195,
+        "peak_live_orders": 3867434,
+        "median_load_ns": 505384069,
+        "median_ns_per_message": {
+          "fast": 70.2
+        },
+        "spread_ns_per_message": {
+          "fast": {
+            "min": 69.1,
+            "max": 72.4,
+            "range_percent_of_median": 4.7
+          }
+        },
+        "ns_per_message": {
+          "fast": [
+            71.5,
+            70.7,
+            69.1,
+            70.2,
+            72.4,
+            69.7,
+            69.6
+          ]
+        },
+        "median_service_ns": {
+          "fast": {
+            "p50": 108,
+            "p95": 206,
+            "p99": 401,
+            "max": 2192216
+          }
+        },
+        "service_ns": {
+          "fast": {
+            "p50": [
+              98,
+              100,
+              100,
+              108,
+              108,
+              108,
+              108
+            ],
+            "p95": [
+              195,
+              200,
+              195,
+              206,
+              206,
+              206,
+              216
+            ],
+            "p99": [
+              390,
+              390,
+              390,
+              401,
+              401,
+              401,
+              401
+            ],
+            "max": [
+              8184125,
+              2587231,
+              2192216,
+              1976716,
+              926862,
+              1397664,
+              10582850
+            ]
+          }
+        }
+      }
+    },
+    "f845cbd": {
+      "commit": "f845cbdaf557114af4bbe0caa9986b68f8681de1",
+      "date": "2026-12-21T22:37:41-08:00",
+      "subject": "Benchmark the order books and smoke-test the driver on GitHub",
+      "compile_command": "g++  -std=c++20 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Isrc -pthread -O3 -DNDEBUG src/main.cpp src/book_text.cpp src/capture.cpp src/feed.cpp src/itch.cpp src/itch_generate.cpp  -o \"build/replay\"",
+      "generated": {
+        "until": null,
+        "trials": 7,
+        "messages": 1000065,
+        "checksum": "24a915fd56f29f0a",
+        "stocks": 64,
+        "adds": 435954,
+        "executions": 55586,
+        "cancels": 27565,
+        "deletes": 387596,
+        "replaces": 83343,
+        "executed_shares": 13133701,
+        "live_orders": 19392,
+        "peak_live_orders": 19668,
+        "median_load_ns": 16550491,
+        "median_ns_per_message": {
+          "fast": 39.3
+        },
+        "spread_ns_per_message": {
+          "fast": {
+            "min": 35.8,
+            "max": 45.0,
+            "range_percent_of_median": 23.4
+          }
+        },
+        "ns_per_message": {
+          "fast": [
+            38.3,
+            35.8,
+            41.8,
+            41.2,
+            39.3,
+            45.0,
+            37.3
+          ]
+        },
+        "median_service_ns": {
+          "fast": {
+            "p50": 54,
+            "p95": 76,
+            "p99": 98,
+            "max": 305722
+          }
+        },
+        "service_ns": {
+          "fast": {
+            "p50": [
+              54,
+              44,
+              54,
+              54,
+              54,
+              54,
+              44
+            ],
+            "p95": [
+              76,
+              76,
+              76,
+              76,
+              87,
+              86,
+              76
+            ],
+            "p99": [
+              98,
+              98,
+              98,
+              98,
+              119,
+              119,
+              97
+            ],
+            "max": [
+              295159,
+              72899,
+              560191,
+              437690,
+              528469,
+              257068,
+              305722
+            ]
+          }
+        }
+      },
+      "real": {
+        "until": "09:31:00",
+        "trials": 7,
+        "messages": 31431456,
+        "checksum": "6a408c835122105a",
+        "stocks": 12076,
+        "adds": 15146990,
+        "executions": 290995,
+        "cancels": 982271,
+        "deletes": 11168963,
+        "replaces": 1682976,
+        "executed_shares": 43637806,
+        "live_orders": 3789195,
+        "peak_live_orders": 3867434,
+        "median_load_ns": 498725536,
+        "median_ns_per_message": {
+          "fast": 95.2
+        },
+        "spread_ns_per_message": {
+          "fast": {
+            "min": 89.8,
+            "max": 99.8,
+            "range_percent_of_median": 10.5
+          }
+        },
+        "ns_per_message": {
+          "fast": [
+            95.4,
+            99.8,
+            94.0,
+            95.3,
+            91.9,
+            95.2,
+            89.8
+          ]
+        },
+        "median_service_ns": {
+          "fast": {
+            "p50": 108,
+            "p95": 336,
+            "p99": 880,
+            "max": 1555367
+          }
+        },
+        "service_ns": {
+          "fast": {
+            "p50": [
+              100,
+              108,
+              108,
+              108,
+              108,
+              108,
+              108
+            ],
+            "p95": [
+              325,
+              330,
+              320,
+              347,
+              347,
+              336,
+              346
+            ],
+            "p99": [
+              910,
+              880,
+              850,
+              860,
+              878,
+              965,
+              953
+            ],
+            "max": [
+              10645510,
+              1660952,
+              1049508,
+              1555367,
+              1520105,
+              6477196,
+              1239951
+            ]
+          }
+        }
+      }
+    }
+  }
+}

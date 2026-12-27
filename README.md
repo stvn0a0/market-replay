@@ -12,13 +12,11 @@ This project is not affiliated with Nasdaq.
 
 Highlights, measured on a Ryzen 7 7800X3D desktop under WSL2 and explained below:
 
-- 31.4 million real Nasdaq messages across 12,076 stocks (one day's feed up to 09:31), at
-  127 ns per message with the file already in memory. Places in line were added after that
-  measurement; in runs on a busy PC, measured separately, the current version took roughly
-  20–50% longer.
-- 2.5 times as fast on the same data as a simple book built on standard maps, also measured
-  before places in line. The simple book doubles as the correctness check: on a generated
-  feed, both have to agree after every message.
+- 31.4 million real Nasdaq messages across 12,076 stocks (one day's feed up to 09:31), at a
+  median of 92 ns per message with the file already in memory.
+- 2.9 times as fast on the same data as a simple book built on standard maps. The simple
+  book doubles as the correctness check: on a generated feed, both have to agree after
+  every message.
 - Binary captures load one million quotes in 9.7 ms. The current CSV loader takes 64.2 ms,
   and the first one took 111.8 ms.
 
@@ -151,9 +149,10 @@ python3 bench/book.py ./build/replay --feed day.itch --until 09:31:00
 - **Prices** are one sorted array per side of each stock, best price last, with a binary
   search. Scanning from the best price looked just as good on data from before the open,
   where 93% of scans ended within four steps. With the open included, 5% ran past 256
-  steps; the binary search cut the time per message by about a quarter and p99 from
-  1,386 to 487 ns. This comparison was measured separately, and its results are not in this
-  repository.
+  steps. (These step counts were measured separately and are not in this repository.) In
+  [a direct comparison](bench/book-search.json) on real data up to 09:31, the binary search cut
+  the median from 95 to 70 ns per message and p99 from 880 to 401 ns. On the generated
+  feed, where prices stay close together, the scan is faster: 39 against 46 ns.
 - **Places in line** go by order number, lowest first. The orders at a price form a linked
   list in the order they were added, and a place is worked out only when somebody asks.
   That way adding or removing an order takes the same few steps however long the line is.
@@ -178,9 +177,8 @@ python3 bench/book.py ./build/replay --feed day.itch --until 09:31:00
   one-off programs that are not in this repository.
 - In the same data, all 288,368 executions at the displayed price hit the order that
   this book has first in line. The other 2,627 (message type C) traded at another price
-  than the one displayed, so their place in that line does not apply. The JSON report
-  prints both counts. This run was measured separately, and its report is not in this
-  repository.
+  than the one displayed, so their place in that line does not apply. Both counts are in the
+  [saved results](bench/book-places.json).
 
 That last check caught a wrong assumption. At first, new orders went to the back of the
 line in the order they appeared. That matched every execution before 9:30 and missed about
@@ -192,30 +190,51 @@ The numbers in this paragraph were measured separately and are not in this repos
 
 ### How fast is it?
 
-| Feed | Book | Per message | Messages/s | p50 (ns) | p99 (ns) |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Real | fast | 127 ns | 7.9M | 117 | 487 |
-| Real | simple | 318 ns | 3.1M | 173 | 1928 |
-| Generated | fast | 55 ns | 18.3M | 64 | 191 |
-| Generated | simple | 153 ns | 6.5M | 149 | 467 |
+The current version (commit `ac5defc`):
 
-[Measured](bench/book-sample.json) with [bench/book.py](bench/book.py) on the machine
-described under [Benchmark](#benchmark). "Per message" is the median of 7 runs without
-sampling. The percentiles come from a separate run that times every message, and include
-about 20 ns for reading the clock. The real feed is Nasdaq's sample for November 28, 2025
-up to 09:31:00: 31.4 million messages, 12,076 stocks and up to 3,867,434 live orders.
-That is the day after Thanksgiving, when Nasdaq closes early, so it is not a typical full day.
+| Feed | Book | Per message | Lowest–highest run | Messages/s | p50 (ns) | p99 (ns) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Real | fast | 91.6 ns | 86.5–100.6 ns | 10.9M | 119 | 481 |
+| Real | simple | 264.4 ns | 254.1–282.7 ns | 3.8M | 176 | 1,365 |
+| Generated | fast | 50.7 ns | 49.0–58.4 ns | 19.7M | 65 | 130 |
+| Generated | simple | 189.9 ns | 186.8–211.1 ns | 5.3M | 184 | 455 |
 
-This table was measured before the books tracked places in line, so the checksums in
-[its data](bench/book-sample.json) differ from what the program reports now. In alternating
-runs on the real feed, on a busy PC, the current fast book took roughly 20–50% longer per
-message. Those runs were measured separately and are not in this repository. The full
-benchmark has not been repeated since.
+The version before the books tracked places in line (commit `17e3578`), measured in the same
+session:
 
-In this table, the fast book is 2.5 times as fast as the simple one on real data and 2.8
-times on the generated feed. Real data has far more stocks and live orders, so less of the
+| Feed | Book | Per message | Lowest–highest run | Messages/s | p50 (ns) | p99 (ns) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Real | fast | 75.2 ns | 71.9–82.6 ns | 13.3M | 108 | 401 |
+| Real | simple | 193.7 ns | 182.6–203.7 ns | 5.2M | 130 | 986 |
+| Generated | fast | 45.2 ns | 43.2–47.0 ns | 22.1M | 54 | 119 |
+| Generated | simple | 114.1 ns | 112.0–120.4 ns | 8.8M | 119 | 292 |
+
+Tracking places in line made the fast book 22% slower on real data, and raised its p99 from
+401 to 481 ns. It is still 2.9 times as fast as the simple one on real data and 3.7 times
+on the generated feed. Real data has far more stocks and live orders, so less of the
 book fits in the CPU's fastest caches. The times cover decoding and updating the book, not
 the network or the disk.
+
+[Measured](bench/book-places.json) with [bench/book.py](bench/book.py), which builds both
+versions from git and takes turns between them. The machine is described under
+[Benchmark](#benchmark), other heavy programs were closed, and Windows was on its Power saver
+plan. "Per message" is the median of 7 runs without sampling. The percentiles are medians of 7
+more runs that time every message. They include about 20 ns for reading the clock, which moves
+in steps of about 10 ns. The real feed is Nasdaq's sample for November 28, 2025 up to 09:31:00:
+31.4 million messages, 12,076 stocks and up to 3,867,434 live orders. That is the day after
+Thanksgiving, when Nasdaq closes early, so it is not a typical full day.
+
+[An earlier measurement](bench/book-sample.json) of the version before places in line gave
+127 ns per message and a p99 of 487 ns. What else the PC was doing then was not recorded, so
+compare the two versions only within the tables above.
+
+To repeat both comparisons with your own copy of the sample, which has to reach past 09:31 (the
+first 500 MB do):
+
+```sh
+python3 bench/book.py --commit ac5defc --commit 17e3578 --feed day.itch --until 09:31:00
+python3 bench/book.py --commit c311fc3 --commit f845cbd --engine fast --feed day.itch --until 09:31:00
+```
 
 Not included: matching orders, hidden orders, and live feeds.
 

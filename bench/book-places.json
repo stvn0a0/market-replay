@@ -1,0 +1,615 @@
+{
+  "started": "2026-12-27T05:17:23+00:00",
+  "finished": "2026-12-27T05:24:02+00:00",
+  "machine": {
+    "cpu": "AMD Ryzen 7 7800X3D 8-Core Processor",
+    "arch": "x86_64",
+    "os": "Ubuntu 24.04.1 LTS",
+    "kernel": "5.15.167.4-microsoft-standard-WSL2",
+    "clock": "tsc",
+    "compiler": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04) 13.3.0"
+  },
+  "notes": [
+    "Windows 11 Pro 10.0.26300 host, Power saver plan",
+    "Heavy programs closed before the session"
+  ],
+  "real_feed": {
+    "file": "S112825-v50-first-500MB.itch",
+    "bytes": 1326936392,
+    "until": "09:31:00"
+  },
+  "versions": {
+    "ac5defc": {
+      "commit": "ac5defc3f9b3dd84b1f52145256209256a4cbe6c",
+      "date": "2026-12-26T17:09:21-08:00",
+      "subject": "Merge pull request #16 from stvn0a0/docs/license-and-sources",
+      "compile_command": "g++  -std=c++20 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Isrc -pthread -O3 -DNDEBUG -c src/main.cpp -o \"build/main.o\"",
+      "generated": {
+        "until": null,
+        "trials": 7,
+        "messages": 1000065,
+        "checksum": "26510912754f7279",
+        "stocks": 64,
+        "adds": 435954,
+        "executions": 55586,
+        "executions_first_in_line": 49933,
+        "executions_at_another_price": 5653,
+        "cancels": 27565,
+        "deletes": 387596,
+        "replaces": 83343,
+        "executed_shares": 13133701,
+        "live_orders": 19392,
+        "peak_live_orders": 19668,
+        "median_load_ns": 15534751,
+        "median_ns_per_message": {
+          "fast": 50.7,
+          "simple": 189.9
+        },
+        "spread_ns_per_message": {
+          "fast": {
+            "min": 49.0,
+            "max": 58.4,
+            "range_percent_of_median": 18.5
+          },
+          "simple": {
+            "min": 186.8,
+            "max": 211.1,
+            "range_percent_of_median": 12.8
+          }
+        },
+        "ns_per_message": {
+          "fast": [
+            58.4,
+            51.4,
+            50.7,
+            49.0,
+            50.2,
+            50.7,
+            49.7
+          ],
+          "simple": [
+            211.1,
+            189.9,
+            188.5,
+            192.6,
+            186.8,
+            187.7,
+            191.5
+          ]
+        },
+        "median_service_ns": {
+          "fast": {
+            "p50": 65,
+            "p95": 108,
+            "p99": 130,
+            "max": 323120
+          },
+          "simple": {
+            "p50": 184,
+            "p95": 357,
+            "p99": 455,
+            "max": 381036
+          }
+        },
+        "service_ns": {
+          "fast": {
+            "p50": [
+              75,
+              65,
+              65,
+              65,
+              65,
+              65,
+              65
+            ],
+            "p95": [
+              109,
+              108,
+              108,
+              109,
+              108,
+              108,
+              108
+            ],
+            "p99": [
+              141,
+              130,
+              130,
+              141,
+              130,
+              130,
+              130
+            ],
+            "max": [
+              313013,
+              385490,
+              430502,
+              363259,
+              317965,
+              323120,
+              190269
+            ]
+          },
+          "simple": {
+            "p50": [
+              184,
+              195,
+              184,
+              184,
+              185,
+              184,
+              184
+            ],
+            "p95": [
+              347,
+              368,
+              357,
+              336,
+              357,
+              347,
+              357
+            ],
+            "p99": [
+              444,
+              466,
+              455,
+              423,
+              455,
+              445,
+              455
+            ],
+            "max": [
+              355231,
+              462353,
+              396236,
+              275518,
+              381036,
+              323348,
+              738374
+            ]
+          }
+        }
+      },
+      "real": {
+        "until": "09:31:00",
+        "trials": 7,
+        "messages": 31431456,
+        "checksum": "ba9aa836bbae5bc6",
+        "stocks": 12076,
+        "adds": 15146990,
+        "executions": 290995,
+        "executions_first_in_line": 288368,
+        "executions_at_another_price": 2627,
+        "cancels": 982271,
+        "deletes": 11168963,
+        "replaces": 1682976,
+        "executed_shares": 43637806,
+        "live_orders": 3789195,
+        "peak_live_orders": 3867434,
+        "median_load_ns": 528509124,
+        "median_ns_per_message": {
+          "fast": 91.6,
+          "simple": 264.4
+        },
+        "spread_ns_per_message": {
+          "fast": {
+            "min": 86.5,
+            "max": 100.6,
+            "range_percent_of_median": 15.4
+          },
+          "simple": {
+            "min": 254.1,
+            "max": 282.7,
+            "range_percent_of_median": 10.8
+          }
+        },
+        "ns_per_message": {
+          "fast": [
+            86.5,
+            93.4,
+            87.8,
+            87.2,
+            100.6,
+            98.6,
+            91.6
+          ],
+          "simple": [
+            260.0,
+            264.4,
+            255.7,
+            254.1,
+            282.7,
+            277.8,
+            268.8
+          ]
+        },
+        "median_service_ns": {
+          "fast": {
+            "p50": 119,
+            "p95": 310,
+            "p99": 481,
+            "max": 3324529
+          },
+          "simple": {
+            "p50": 176,
+            "p95": 759,
+            "p99": 1365,
+            "max": 8440836
+          }
+        },
+        "service_ns": {
+          "fast": {
+            "p50": [
+              119,
+              119,
+              119,
+              119,
+              118,
+              120,
+              119
+            ],
+            "p95": [
+              292,
+              293,
+              291,
+              325,
+              310,
+              330,
+              314
+            ],
+            "p99": [
+              455,
+              455,
+              453,
+              498,
+              481,
+              509,
+              487
+            ],
+            "max": [
+              9038564,
+              3615133,
+              2076209,
+              3324529,
+              2212542,
+              3346040,
+              764933
+            ]
+          },
+          "simple": {
+            "p50": [
+              176,
+              168,
+              173,
+              174,
+              184,
+              184,
+              184
+            ],
+            "p95": [
+              726,
+              725,
+              759,
+              748,
+              790,
+              800,
+              780
+            ],
+            "p99": [
+              1296,
+              1292,
+              1365,
+              1354,
+              1409,
+              1398,
+              1387
+            ],
+            "max": [
+              10272370,
+              2758422,
+              1696441,
+              11773120,
+              811181,
+              13380848,
+              8440836
+            ]
+          }
+        }
+      }
+    },
+    "17e3578": {
+      "commit": "17e3578af45c98c30979bef837c604728109a632",
+      "date": "2026-12-21T22:49:31-08:00",
+      "subject": "Document the order book and measure it on real Nasdaq data",
+      "compile_command": "g++  -std=c++20 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Isrc -pthread -O3 -DNDEBUG src/main.cpp src/book_text.cpp src/capture.cpp src/feed.cpp src/itch.cpp src/itch_generate.cpp  -o \"build/replay\"",
+      "generated": {
+        "until": null,
+        "trials": 7,
+        "messages": 1000065,
+        "checksum": "24a915fd56f29f0a",
+        "stocks": 64,
+        "adds": 435954,
+        "executions": 55586,
+        "cancels": 27565,
+        "deletes": 387596,
+        "replaces": 83343,
+        "executed_shares": 13133701,
+        "live_orders": 19392,
+        "peak_live_orders": 19668,
+        "median_load_ns": 15740100,
+        "median_ns_per_message": {
+          "fast": 45.2,
+          "simple": 114.1
+        },
+        "spread_ns_per_message": {
+          "fast": {
+            "min": 43.2,
+            "max": 47.0,
+            "range_percent_of_median": 8.4
+          },
+          "simple": {
+            "min": 112.0,
+            "max": 120.4,
+            "range_percent_of_median": 7.4
+          }
+        },
+        "ns_per_message": {
+          "fast": [
+            44.5,
+            43.2,
+            47.0,
+            46.2,
+            45.0,
+            45.2,
+            46.8
+          ],
+          "simple": [
+            114.3,
+            120.4,
+            116.0,
+            114.1,
+            112.0,
+            113.8,
+            113.8
+          ]
+        },
+        "median_service_ns": {
+          "fast": {
+            "p50": 54,
+            "p95": 87,
+            "p99": 119,
+            "max": 298030
+          },
+          "simple": {
+            "p50": 119,
+            "p95": 217,
+            "p99": 292,
+            "max": 513195
+          }
+        },
+        "service_ns": {
+          "fast": {
+            "p50": [
+              54,
+              54,
+              54,
+              54,
+              54,
+              54,
+              54
+            ],
+            "p95": [
+              87,
+              97,
+              97,
+              97,
+              87,
+              87,
+              87
+            ],
+            "p99": [
+              109,
+              119,
+              119,
+              119,
+              119,
+              119,
+              109
+            ],
+            "max": [
+              298030,
+              259084,
+              304346,
+              181125,
+              338429,
+              221692,
+              453654
+            ]
+          },
+          "simple": {
+            "p50": [
+              119,
+              119,
+              119,
+              141,
+              119,
+              119,
+              119
+            ],
+            "p95": [
+              227,
+              217,
+              238,
+              271,
+              217,
+              217,
+              216
+            ],
+            "p99": [
+              304,
+              292,
+              314,
+              358,
+              292,
+              292,
+              282
+            ],
+            "max": [
+              615918,
+              513195,
+              706648,
+              2020527,
+              465104,
+              165276,
+              450116
+            ]
+          }
+        }
+      },
+      "real": {
+        "until": "09:31:00",
+        "trials": 7,
+        "messages": 31431456,
+        "checksum": "6a408c835122105a",
+        "stocks": 12076,
+        "adds": 15146990,
+        "executions": 290995,
+        "cancels": 982271,
+        "deletes": 11168963,
+        "replaces": 1682976,
+        "executed_shares": 43637806,
+        "live_orders": 3789195,
+        "peak_live_orders": 3867434,
+        "median_load_ns": 504453324,
+        "median_ns_per_message": {
+          "fast": 75.2,
+          "simple": 193.7
+        },
+        "spread_ns_per_message": {
+          "fast": {
+            "min": 71.9,
+            "max": 82.6,
+            "range_percent_of_median": 14.2
+          },
+          "simple": {
+            "min": 182.6,
+            "max": 203.7,
+            "range_percent_of_median": 10.9
+          }
+        },
+        "ns_per_message": {
+          "fast": [
+            75.1,
+            72.5,
+            75.2,
+            71.9,
+            82.2,
+            82.6,
+            81.6
+          ],
+          "simple": [
+            182.6,
+            191.1,
+            188.5,
+            198.6,
+            203.7,
+            198.9,
+            193.7
+          ]
+        },
+        "median_service_ns": {
+          "fast": {
+            "p50": 108,
+            "p95": 206,
+            "p99": 401,
+            "max": 1885226
+          },
+          "simple": {
+            "p50": 130,
+            "p95": 585,
+            "p99": 986,
+            "max": 3284206
+          }
+        },
+        "service_ns": {
+          "fast": {
+            "p50": [
+              108,
+              108,
+              108,
+              108,
+              119,
+              108,
+              108
+            ],
+            "p95": [
+              206,
+              206,
+              206,
+              206,
+              250,
+              217,
+              216
+            ],
+            "p99": [
+              401,
+              401,
+              401,
+              400,
+              433,
+              411,
+              401
+            ],
+            "max": [
+              5443954,
+              2469288,
+              1025414,
+              1973772,
+              666315,
+              1885226,
+              1383061
+            ]
+          },
+          "simple": {
+            "p50": [
+              130,
+              124,
+              126,
+              130,
+              140,
+              140,
+              140
+            ],
+            "p95": [
+              585,
+              538,
+              552,
+              563,
+              617,
+              618,
+              607
+            ],
+            "p99": [
+              986,
+              911,
+              953,
+              963,
+              1061,
+              1051,
+              1030
+            ],
+            "max": [
+              3284206,
+              3367722,
+              1258129,
+              1874718,
+              10416240,
+              823585,
+              3624504
+            ]
+          }
+        }
+      }
+    }
+  }
+}

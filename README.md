@@ -8,11 +8,14 @@ fast and how punctually it is handled. It has two parts:
   order is to be filled, depending on its place in line.
 - **`replay run`** replays synthetic top-of-book quotes, to measure the replay itself.
 
+This project is not affiliated with Nasdaq.
+
 Highlights, measured on a Ryzen 7 7800X3D desktop under WSL2 and explained below:
 
 - 31.4 million real Nasdaq messages across 12,076 stocks (one day's feed up to 09:31), at
   127 ns per message with the file already in memory. Places in line were added after that
-  measurement; in runs on a busy PC, the current version took roughly 20–50% longer.
+  measurement; in runs on a busy PC, measured separately, the current version took roughly
+  20–50% longer.
 - 2.5 times as fast on the same data as a simple book built on standard maps, also measured
   before places in line. The simple book doubles as the correctness check: on a generated
   feed, both have to agree after every message.
@@ -149,13 +152,14 @@ python3 bench/book.py ./build/replay --feed day.itch --until 09:31:00
   search. Scanning from the best price looked just as good on data from before the open,
   where 93% of scans ended within four steps. With the open included, 5% ran past 256
   steps; the binary search cut the time per message by about a quarter and p99 from
-  1,386 to 487 ns.
+  1,386 to 487 ns. This comparison was measured separately, and its results are not in this
+  repository.
 - **Places in line** go by order number, lowest first. The orders at a price form a linked
   list in the order they were added, and a place is worked out only when somebody asks.
   That way adding or removing an order takes the same few steps however long the line is.
-  Keeping every line sorted was slower on real data. A new order is compared only with the
-  last one at its price, so if none showed up out of turn, the first in line is known
-  without a search.
+  Keeping every line sorted was slower on real data, in separate measurements that are not
+  in this repository. A new order is compared only with the last one at its price, so if
+  none showed up out of turn, the first in line is known without a search.
 - **Impossible input stops the run** with the message number: an unknown or repeated order
   number, a change that names another stock than its order has, more shares removed than an
   order has, time running backwards, a wrong length.
@@ -175,7 +179,8 @@ python3 bench/book.py ./build/replay --feed day.itch --until 09:31:00
 - In the same data, all 288,368 executions at the displayed price hit the order that
   this book has first in line. The other 2,627 (message type C) traded at another price
   than the one displayed, so their place in that line does not apply. The JSON report
-  prints both counts.
+  prints both counts. This run was measured separately, and its report is not in this
+  repository.
 
 That last check caught a wrong assumption. At first, new orders went to the back of the
 line in the order they appeared. That matched every execution before 9:30 and missed about
@@ -183,6 +188,7 @@ one in twenty after it. In each miss, the order that traded had a lower number t
 it passed. Nasdaq assigns that number when it *receives* an order, and in the first minute
 after 9:30 it adds 2.3 million orders with lower numbers than others already in the same
 stock. The two books agreed with each other all along, because both had the same mistake.
+The numbers in this paragraph were measured separately and are not in this repository.
 
 ### How fast is it?
 
@@ -203,7 +209,8 @@ That is the day after Thanksgiving, when Nasdaq closes early, so it is not a typ
 This table was measured before the books tracked places in line, so the checksums in
 [its data](bench/book-sample.json) differ from what the program reports now. In alternating
 runs on the real feed, on a busy PC, the current fast book took roughly 20–50% longer per
-message. The full benchmark has not been repeated since.
+message. Those runs were measured separately and are not in this repository. The full
+benchmark has not been repeated since.
 
 In this table, the fast book is 2.5 times as fast as the simple one on real data and 2.8
 times on the generated feed. Real data has far more stocks and live orders, so less of the
@@ -235,6 +242,8 @@ PLUG: chance of a fill within 10 s, joining every second from 09:45:00 to 09:59:
 At the front of PLUG's long lines, an order had about three and a half times the chance of
 an order at the back. In NVDA at the same time, with 100–499 shares in line, the front had
 89.5% and the back 88.8%: the price moved so quickly that the place hardly mattered.
+The PLUG and NVDA results were measured separately on Nasdaq's sample file, and their output
+is not saved in this repository.
 
 - **Method.** Every second, [the program](src/fills.hpp) imagines one-share orders at the
   front, in the middle and at the back of the line, at the best bid and the best ask. It
@@ -248,7 +257,9 @@ an order at the back. In NVDA at the same time, with 100–499 shares in line, t
 - **Check.** Real orders took the part of imagined ones. Between 9:45 and 10:00, 278,825 of
   them counted as filled, and all but 2 had left the book by then. Those 2 were filled in an
   auction that Nasdaq finished reporting 0.3 ms later. The same check had found a mistake
-  before: during a halt, orders can cross without trading.
+  before: during a halt, orders can cross without trading. This check on real data was done
+  separately and is not in this repository. The [tests](tests/fills.cpp) repeat it on a
+  generated feed.
 - **Limits.** This describes 15 minutes of one day; odds change during the day, so it is not
   a forecast. Samples a second apart overlap, so they count for less than their number
   suggests. One share does not move the market, but a large order would. Hidden orders and
@@ -403,3 +414,5 @@ second run. At 10×, waits can look shorter because more targets are already due
 ## Author
 
 Created and maintained by Wei-Han (Steven) Chen · [stvn0a0.dev](https://stvn0a0.dev)
+
+Released under the [MIT License](LICENSE).

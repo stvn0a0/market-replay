@@ -1,22 +1,35 @@
 # Market Replay
 
-A single-threaded C++20 command-line tool that replays market data and measures how
-fast and how punctually it is handled. It has two parts:
+A single-threaded C++20 command-line tool that rebuilds Nasdaq's order books, meaning every
+visible order waiting at each price, from the exchange's order-by-order data, and measures
+how fast it does so. It has two parts:
 
 - **`replay book`** rebuilds the full order book of every stock from Nasdaq's
   order-by-order feed, TotalView-ITCH 5.0. `replay fills` uses it to estimate how likely an
   order is to be filled, depending on its place in line.
 - **`replay run`** replays synthetic top-of-book quotes, to measure the replay itself.
 
-This project is not affiliated with Nasdaq.
+**Case study:** [stvn0a0.dev/work/market-replay](https://stvn0a0.dev/work/market-replay/).
+**Quickest check:** `make test`, then `make demo`. That takes about 20 seconds with the build on
+the PC named below, and needs no data.
+
+This is a solo project: the feed decoder, both order books, the fill estimate, the replay
+timer, the feed generators, the tests and the benchmarks were built for it. The data format
+and the sample files are Nasdaq's, and the code uses only the standard libraries of C++ and
+Python. This project is not affiliated with Nasdaq.
 
 Highlights, measured on a Ryzen 7 7800X3D desktop under WSL2 and explained below:
 
-- 31.4 million real Nasdaq messages across 12,076 stocks (one day's feed up to 09:31), at a
-  median of 92 ns per message with the file already in memory.
+- 31.4 million real Nasdaq messages (November 28, 2025, up to 09:31), at an average of
+  92 ns per message with the file already in memory: the median of 7 runs, which ranged from
+  87 to 101 ns.
 - 2.9 times as fast on the same data as a simple book built on standard maps. The simple
   book doubles as the correctness check: on a generated feed, both have to agree after
   every message.
+- In that data, all 288,368 executions at the displayed price hit the order this book has
+  first in line. (The other 2,627 traded at another price.) An early version put some orders
+  in the wrong place in line. Both books agreed on that mistake, and only
+  [checking against real trades](#is-it-right) found it.
 - Binary captures load one million quotes in 9.7 ms. The current CSV loader takes 64.2 ms,
   and the first one took 111.8 ms.
 
@@ -31,13 +44,16 @@ repository: a generator writes feeds in Nasdaq's format, and Nasdaq offers real 
 
 ## First run
 
-From this directory on Linux or macOS, use a C++20 compiler and GNU Make.
-The CLI and tests do not need third-party libraries. The benchmark driver needs
-Python 3.8+ with its standard library.
+On Linux or macOS, or on Windows in WSL, use a C++20 compiler and GNU Make. [GitHub
+Actions](.github/workflows/ci.yml) runs the tests on Ubuntu 24.04 and macOS 15. The CLI and
+tests do not need third-party libraries. The benchmark drivers need Python 3.10+ with its
+standard library.
 
 ```sh
+git clone https://github.com/stvn0a0/market-replay.git
+cd market-replay
 make
-make test
+make test   # four lines should end in "passed"
 make demo
 ```
 
@@ -130,7 +146,8 @@ gzip -dc day.gz > day.itch   # "unexpected end of file" is expected: the downloa
 `--until` stops at a time of day. A partial file needs it because it ends in the middle
 of a message, and a full day because at most 4 GiB of unpacked messages are loaded.
 
-The speed table below needs the first 500 MB (`-r 0-524287999`), which reaches 09:35:
+The speed table below needs the first 500 MB (`-r 0-524287999`), which reaches 09:35. It
+unpacks to 1.3 GB, and everything up to `--until` is held in memory:
 
 ```sh
 python3 bench/book.py ./build/replay --feed day.itch --until 09:31:00
@@ -152,7 +169,8 @@ python3 bench/book.py ./build/replay --feed day.itch --until 09:31:00
   steps. (These step counts were measured separately and are not in this repository.) In
   [a direct comparison](bench/book-search.json) on real data up to 09:31, the binary search cut
   the median from 95 to 70 ns per message and p99 from 880 to 401 ns. On the generated
-  feed, where prices stay close together, the scan is faster: 39 against 46 ns.
+  feed, where prices stay close together, the scan is faster: 39 against 46 ns. Both versions
+  are from before places in line were added, so the current speed is in the table below.
 - **Places in line** go by order number, lowest first. The orders at a price form a linked
   list in the order they were added, and a place is worked out only when somebody asks.
   That way adding or removing an order takes the same few steps however long the line is.
@@ -221,15 +239,16 @@ versions from git and takes turns between them. The machine is described under
 plan. "Per message" is the median of 7 runs without sampling. The percentiles are medians of 7
 more runs that time every message. They include about 20 ns for reading the clock, which moves
 in steps of about 10 ns. The real feed is Nasdaq's sample for November 28, 2025 up to 09:31:00:
-31.4 million messages, 12,076 stocks and up to 3,867,434 live orders. That is the day after
-Thanksgiving, when Nasdaq closes early, so it is not a typical full day.
+31.4 million messages and up to 3,867,434 live orders. Its stock directory lists 12,076
+symbols; how many of them had orders was not recorded. That is the day after Thanksgiving,
+when Nasdaq closes early, so it is not a typical full day.
 
 [An earlier measurement](bench/book-sample.json) of the version before places in line gave
 127 ns per message and a p99 of 487 ns. What else the PC was doing then was not recorded, so
 compare the two versions only within the tables above.
 
 To repeat both comparisons with your own copy of the sample, which has to reach past 09:31 (the
-first 500 MB do):
+first 500 MB do). They took about 7 and 2 minutes on this PC, without the builds:
 
 ```sh
 python3 bench/book.py --commit ac5defc --commit 17e3578 --feed day.itch --until 09:31:00
